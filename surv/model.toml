@@ -1,0 +1,201 @@
+[schema.ObjectId]
+kind = "value"
+type = "string"
+
+[schema.LedgerRevisionId]
+kind = "value"
+type = "string"
+
+[schema.ContextSnapshotId]
+kind = "value"
+type = "string"
+
+[schema.RulesetId]
+kind = "value"
+type = "string"
+
+[schema.JjOperationId]
+kind = "value"
+type = "string"
+
+[schema.ChangeId]
+kind = "value"
+type = "string"
+
+[schema.CommitId]
+kind = "value"
+type = "string"
+
+[schema.TreeHash]
+kind = "value"
+type = "string"
+
+[schema.AttemptId]
+kind = "value"
+type = "string"
+
+[schema.ProposalId]
+kind = "value"
+type = "string"
+
+[schema.JudgmentId]
+kind = "value"
+type = "string"
+
+[schema.ConflictId]
+kind = "value"
+type = "string"
+
+[schema.CodeConflictId]
+kind = "value"
+type = "string"
+
+[schema.AuthorityId]
+kind = "value"
+type = "string"
+
+[schema.EvidenceId]
+kind = "value"
+type = "string"
+
+[schema.RequirementId]
+kind = "value"
+type = "string"
+
+[schema.AnchorId]
+kind = "value"
+type = "string"
+
+[schema.ArtifactHash]
+kind = "value"
+type = "string"
+
+[schema.PrincipalId]
+kind = "value"
+type = "string"
+
+[schema.RealizationSnapshotId]
+kind = "value"
+type = "string"
+
+[schema.RealizationLinkId]
+kind = "value"
+type = "string"
+
+[schema.PremiseManifestId]
+kind = "value"
+type = "string"
+
+[schema.CutRef]
+kind = "node"
+role = "context"
+fields = { ledger_revision = "LedgerRevisionId", operation = "JjOperationId", context = "ContextSnapshotId", ruleset = "RulesetId" }
+
+[schema.SubjectRef]
+kind = "node"
+role = "entity"
+fields = { kind = "design_subject|proposal|requirement|change_anchor|judgment|conflict|code_conflict|authority", design_key = "string?", proposal = "ProposalId?", requirement = "RequirementId?", anchor = "AnchorId?", judgment = "JudgmentId?", conflict = "ConflictId?", code_conflict = "CodeConflictId?", authority = "AuthorityId?" }
+
+[schema.Scalar]
+kind = "node"
+role = "entity"
+fields = { kind = "Bool|Int|Text|Object", bool_value = "bool?", int_value = "int?", text_value = "string?", object_value = "ObjectId?" }
+
+[schema.Condition]
+kind = "node"
+role = "entity"
+fields = { key = "string", equals = "Scalar" }
+
+[schema.InventoryKey]
+kind = "node"
+role = "context"
+fields = { inventory_key = "string", provider = "string", scope_key = "ObjectId" }
+
+[schema.InventoryBinding]
+kind = "node"
+role = "context"
+fields = { key = "InventoryKey", baseline_members = "string[]" }
+
+[schema.Scope]
+kind = "node"
+role = "entity"
+fields = { state = "Unknown|Declared", conditions = "Condition[]", inventory = "InventoryBinding?" }
+
+[schema.Premise]
+kind = "node"
+role = "entity"
+fields = { key = "string", expected = "Scalar", provider = "string", observation_condition = "string", baseline_revision = "ObjectId" }
+
+[schema.PremiseManifest]
+kind = "node"
+role = "entity"
+fields = { status = "Unknown|Declared", entries = "Premise[]" }
+
+[schema.Observation]
+kind = "node"
+role = "entity"
+fields = { key = "string", provider = "string", observation_condition = "string", value = "Scalar?", unknown_reason = "string?" }
+
+[schema.InventoryObservation]
+kind = "node"
+role = "entity"
+fields = { key = "InventoryKey", members = "string[]?", unknown_reason = "string?" }
+
+[schema.EvidenceObservation]
+kind = "node"
+role = "entity"
+fields = { evidence = "EvidenceId", available_artifacts = "ArtifactHash[]", runner_available = "bool", environment_available = "bool", criterion_available = "bool", trusted_attestations = "ObjectId[]", unknown_reason = "string?" }
+
+[schema.ContextSnapshot]
+kind = "node"
+role = "context"
+fields = { as_of_revision = "LedgerRevisionId", operation = "JjOperationId", ruleset = "RulesetId", observations = "Observation[]", inventory = "InventoryObservation[]", evidence_inputs = "EvidenceObservation[]" }
+
+[schema.ProviderRule]
+kind = "node"
+role = "entity"
+fields = { key = "string", value_kind = "Bool|Int|Text|Object|Inventory", provider = "string" }
+
+[schema.AttestorRule]
+kind = "node"
+role = "entity"
+fields = { principal = "PrincipalId", allowed_guarantees = "Provenance|VerificationResult|Both" }
+
+[schema.EvidenceReuseRule]
+kind = "node"
+role = "entity"
+fields = { criterion = "ObjectId", allows_code_change = "bool", allows_environment_change = "bool", allowed_difference_keys = "string[]" }
+
+[schema.Ruleset]
+kind = "node"
+role = "config"
+fields = { vocabulary_version = "string", derivation_version = "string", providers = "ProviderRule[]", trusted_attestors = "AttestorRule[]", reuse_rules = "EvidenceReuseRule[]", revision_authority = "AuthorityRef?" }
+
+[schema.AuthorityOperation]
+kind = "value"
+type = "Record|ConfirmJudgment|ConfirmEdge|RetractLink|Delegate|ReviseRuleset"
+
+[schema.AuthorityRef]
+kind = "node"
+role = "entity"
+fields = { principal = "PrincipalId", grant = "AuthorityId", operation = "Record|ConfirmJudgment|ConfirmEdge|RetractLink|Delegate|ReviseRuleset" }
+
+[schema.Claim]
+kind = "node"
+role = "entity"
+fields = { tag = "DesignChoice|RequirementDisposition|VerificationResult|Observation|AuthorityChange|CodeResolution", text = "string", references = "SubjectRef[]" }
+
+[schema.Reason]
+kind = "node"
+role = "entity"
+fields = { summary = "string", requirements = "RequirementId[]", premises = "PremiseManifestId[]", evidence = "EvidenceId[]", alternatives = "ProposalId[]", tradeoffs = "ConflictId[]", protected_reference = "ObjectId?" }
+
+[schema.Diagnostic]
+kind = "node"
+role = "diagnostic"
+fields = { code = "string", detail = "string", related = "ObjectId[]" }
+
+[mod.model]
+purpose = "定義域、型付き同一性、切断面、観測スナップショットを共有する"
+schemas = ["schema.ObjectId", "schema.LedgerRevisionId", "schema.ContextSnapshotId", "schema.RulesetId", "schema.JjOperationId", "schema.ChangeId", "schema.CommitId", "schema.TreeHash", "schema.AttemptId", "schema.ProposalId", "schema.JudgmentId", "schema.ConflictId", "schema.CodeConflictId", "schema.AuthorityId", "schema.EvidenceId", "schema.RequirementId", "schema.AnchorId", "schema.ArtifactHash", "schema.PrincipalId", "schema.RealizationSnapshotId", "schema.RealizationLinkId", "schema.PremiseManifestId", "schema.CutRef", "schema.SubjectRef", "schema.Scalar", "schema.Condition", "schema.InventoryKey", "schema.InventoryBinding", "schema.Scope", "schema.Premise", "schema.PremiseManifest", "schema.Observation", "schema.InventoryObservation", "schema.EvidenceObservation", "schema.ContextSnapshot", "schema.ProviderRule", "schema.AttestorRule", "schema.EvidenceReuseRule", "schema.Ruleset", "schema.AuthorityOperation", "schema.AuthorityRef", "schema.Claim", "schema.Reason", "schema.Diagnostic"]
+funcs = []

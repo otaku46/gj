@@ -1,0 +1,61 @@
+# 1キー・2入力・1回の親更新をモデル化する。
+[behavior.ledger_replay]
+owner = "mod.ledger"
+terminal = "replayed and conflict"
+
+[behavior.ledger_replay.vars]
+advanced = "bool"
+stale = "bool"
+reprepared = "bool"
+commits = "int(0..2)"
+receipt = "int(0..2)"
+replayed = "bool"
+replay_result = "int(0..2)"
+conflict = "bool"
+
+[behavior.ledger_replay.init]
+advanced = false
+stale = false
+reprepared = false
+commits = 0
+receipt = 0
+replayed = false
+replay_result = 0
+conflict = false
+
+[behavior.ledger_replay.action.advance_parent]
+guard = "not advanced"
+update = { advanced = "true" }
+
+[behavior.ledger_replay.action.reject_stale]
+ref = "func.publish"
+guard = "advanced and not stale and receipt == 0"
+update = { stale = "true" }
+
+[behavior.ledger_replay.action.reprepare]
+guard = "stale and not reprepared"
+update = { reprepared = "true" }
+
+[behavior.ledger_replay.action.commit]
+ref = "func.publish"
+guard = "receipt == 0 and (not advanced or reprepared)"
+update = { commits = "commits + 1", receipt = "1" }
+
+[behavior.ledger_replay.action.replay_same_input]
+ref = "func.publish"
+guard = "receipt != 0 and not replayed"
+update = { replayed = "true", replay_result = "receipt" }
+
+[behavior.ledger_replay.action.reject_different_input]
+ref = "func.publish"
+guard = "receipt != 0 and not conflict"
+update = { conflict = "true" }
+
+[behavior.ledger_replay.invariant.single_publication]
+expr = "commits <= 1 and ((receipt != 0) == (commits == 1))"
+
+[behavior.ledger_replay.invariant.stale_does_not_consume_key]
+expr = "not stale or reprepared or receipt == 0"
+
+[behavior.ledger_replay.invariant.replay_returns_committed_result]
+expr = "not replayed or (replay_result == receipt and replay_result == 1)"

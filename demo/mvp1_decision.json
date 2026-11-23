@@ -1,0 +1,30 @@
+{
+  "event_id": "mvp1-demo-001",
+  "source": "code-review",
+  "target": { "change": "@" },
+  "conclusion": "Integrate",
+  "level": "Level2",
+  "reason": "A案を採用。既存クライアントを壊さず、互換性テストも通った。B案は次のメジャー版まで延期。",
+  "compared": [
+    {
+      "label": "A",
+      "summary": "既存APIの互換性を維持し、list_users を追加する",
+      "outcome": "Accept",
+      "reason": "既存クライアントを壊さず、互換性テストも通った"
+    },
+    {
+      "label": "B",
+      "summary": "APIを簡素化するが既存の get_user 互換性を壊す",
+      "outcome": "Defer",
+      "reason": "破壊的変更は次のメジャー版まで延期する",
+      "milestone": "next-major"
+    }
+  ],
+  "evidence": [
+    {
+      "command": "python3 -m unittest discover -s tests",
+      "claim": "互換性テスト3件がすべて成功",
+      "method": "unittest"
+    }
+  ]
+}

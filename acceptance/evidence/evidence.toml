@@ -1,0 +1,45 @@
+[schema.EvidenceCapsule]
+kind = "node"
+role = "entity"
+fields = { artifact = "string", target = "schema.StatementTarget" }
+
+[schema.Attestation]
+kind = "node"
+role = "entity"
+fields = { artifact = "string", attestor = "string", guarantee = "string", content = "string" }
+
+[schema.AttestationVerification]
+kind = "node"
+role = "entity"
+fields = { attestation = "schema.Attestation", ruleset = "schema.Ruleset", result = "string" }
+
+[schema.StatementTarget]
+kind = "node"
+role = "value"
+fields = { artifact = "string", attestor = "string", guarantee = "string", content = "string" }
+
+[schema.Ruleset]
+kind = "node"
+role = "entity"
+fields = { attestor = "string", guarantee = "string" }
+
+[schema.Standing]
+kind = "node"
+role = "report"
+fields = { standing = "string", selected_attestation = "schema.Attestation", selected_check = "schema.AttestationVerification" }
+
+[func.select_attestation]
+intent = "Publish an attestation about the capsule plus its authenticity verification to the test ledger"
+input = ["schema.Attestation", "schema.AttestationVerification"]
+output = ["schema.Attestation"]
+
+[func.evaluate_evidence]
+intent = "Evaluate the capsule against the selected attestation and its verification"
+input = ["schema.EvidenceCapsule", "schema.Attestation", "schema.AttestationVerification", "schema.Ruleset"]
+output = ["schema.Standing"]
+
+[mod.evidence]
+purpose = "Finite projection of the gj attestation decision (spec 1.2: AttestationVerification binds the AttestationId directly)"
+schemas = ["schema.EvidenceCapsule", "schema.Attestation", "schema.AttestationVerification", "schema.StatementTarget", "schema.Ruleset", "schema.Standing"]
+funcs = ["func.select_attestation", "func.evaluate_evidence"]
+pipeline = ["func.select_attestation", "func.evaluate_evidence"]

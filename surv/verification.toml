@@ -1,0 +1,100 @@
+require = ["mod.model", "mod.ledger"]
+
+[schema.Template]
+kind = "node"
+role = "entity"
+fields = { key = "string", target = "SubjectRef", scope = "Scope", criterion = "ObjectId", expected_result = "string", accepted_evidence = "Replayable|Attested|Both", runner = "ObjectId?" }
+
+[schema.Requirement]
+kind = "node"
+role = "entity"
+fields = { target = "SubjectRef", scope = "Scope", expected_behavior = "Claim", templates = "Template[]", previous = "RequirementId?" }
+
+[schema.ObligationKey]
+kind = "node"
+role = "entity"
+fields = { requirement_version = "RequirementId", template_key = "string", target = "SubjectRef", scope = "Scope" }
+
+[schema.ReplaySpec]
+kind = "node"
+role = "entity"
+fields = { runner = "ObjectId", environment = "ObjectId", criterion = "ObjectId", closure = "ArtifactHash[]" }
+
+[schema.VerificationRecord]
+kind = "node"
+role = "entity"
+fields = { commit = "CommitId", runner = "ObjectId", environment = "ObjectId", criterion = "ObjectId", result = "string", obligation = "ObligationKey" }
+
+[schema.AttestationVerification]
+kind = "node"
+role = "entity"
+fields = { attestation = "ObjectId", ruleset = "ObjectId", result = "string", observed_at = "timestamp" }
+
+[schema.EvidenceCapsule]
+kind = "node"
+role = "entity"
+fields = { target = "SubjectRef", claim = "Claim", scope = "Scope", premises = "PremiseManifestId", acquired_by = "PrincipalId", method = "string", captured_at = "timestamp", acquisition_record = "ObjectId?", support_strength = "string", artifact = "ArtifactHash", attempt = "AttemptId?", extractor = "PrincipalId?", excerpt = "ObjectId?", counterexample = "ObjectId?", replay_spec = "ReplaySpec?", verification_result = "VerificationRecord?", protected_reference = "ObjectId?" }
+
+[schema.Attestation]
+kind = "node"
+role = "entity"
+fields = { attestor = "PrincipalId", artifact = "ArtifactHash", guarantee = "Provenance|VerificationResult", content = "Claim", verification = "VerificationRecord?", captured_at = "timestamp", validation_ref = "ObjectId?" }
+
+[schema.EvidenceEvent]
+kind = "node"
+role = "event"
+fields = { evidence = "EvidenceId", kind = "AttestationAdded|ResourceUnavailable|VerificationRecorded", recorder = "PrincipalId", observed_at = "timestamp", attestation = "ObjectId?", unavailable_resource = "ObjectId?", verification = "ObjectId?", reason = "string?" }
+
+[schema.EvidenceStanding]
+kind = "node"
+role = "report"
+fields = { evidence = "EvidenceId", state = "Replayable|Attested|RecordedOnly|Unavailable", guarantee = "Provenance|VerificationResult?", reference_only = "bool", verification_result = "VerificationRecord?" }
+
+[schema.EvidenceAssessment]
+kind = "node"
+role = "report"
+fields = { standings = "EvidenceStanding[]" }
+
+[schema.Obligation]
+kind = "node"
+role = "report"
+fields = { key = "ObligationKey", state = "Required|Satisfied|Unknown", evidence = "EvidenceId[]", missing = "Diagnostic[]" }
+
+[schema.VerificationSummary]
+kind = "node"
+role = "report"
+fields = { state = "Pending|Unknown|Verified|NoObligations", obligations = "Obligation[]", evidence_states = "EvidenceStanding[]" }
+
+[schema.ProtectedCut]
+kind = "node"
+role = "entity"
+fields = { cut = "CutRef", reason = "string", recorder = "PrincipalId" }
+
+[schema.RetentionReport]
+kind = "node"
+role = "report"
+fields = { kept = "ArtifactHash[]", candidates = "ArtifactHash[]", replay_losses = "EvidenceId[]", affected_obligations = "ObligationKey[]", diagnostics = "Diagnostic[]" }
+
+[func.assess_evidence]
+intent = "固定した観測と証拠イベントから検証可能性を評価する"
+input = ["schema.CutRef", "schema.LedgerView"]
+output = ["schema.EvidenceAssessment"]
+design_notes = "EV-1–3。利用できる runner、環境、基準、閉包から Replayable を導出する。次に対象ハッシュと信頼規則が一致する attestation、取得記録、参照のみの順に評価する。閉包喪失から attestation を生成しない。由来のみや漂流した知見は義務を満たさない。"
+
+[func.derive_obligations]
+intent = "要件の適用から検証義務と充足状態を導出する"
+input = ["schema.CutRef", "schema.SubjectRef", "schema.LedgerView", "schema.EvidenceAssessment"]
+output = ["schema.VerificationSummary"]
+design_notes = "VO-1–2 / VS-5。可視な要件系列の末尾版を使う。義務キーは要件版、テンプレートキー、対象、固定された適用範囲の組とする。明示された義務キー、検証条件、期待結果、証拠種別が一致する成功証拠で充足する。未充足なら Pending、次に不明なら Unknown、適用義務が一件以上あり全件充足なら Verified、義務がない場合は NoObligations。 検証の失敗は義務を Required のままにし、証拠の検証結果に残す。EvidenceStanding は証拠の可用性と保証の型であり、検証の成功とは分ける。"
+
+[func.preview_retention]
+intent = "再実行閉包と raw 成果物の保持候補を試算する"
+input = ["schema.CutRef", "schema.LedgerView"]
+output = ["schema.RetentionReport"]
+design_notes = "GC-1–2。全台帳レコードを保持し、保護された切断面、未決の議論、過去の解決、引用された抜粋を追跡する。削除は行わず、証拠可用性と義務への影響を返す。"
+
+[mod.verification]
+boundary = { cli = ["gj gc --dry-run"] }
+purpose = "要件、証拠状態、検証義務と保持候補を扱う"
+schemas = ["schema.Template", "schema.Requirement", "schema.ObligationKey", "schema.ReplaySpec", "schema.VerificationRecord", "schema.AttestationVerification", "schema.EvidenceCapsule", "schema.Attestation", "schema.EvidenceEvent", "schema.EvidenceStanding", "schema.EvidenceAssessment", "schema.Obligation", "schema.VerificationSummary", "schema.ProtectedCut", "schema.RetentionReport"]
+funcs = ["func.assess_evidence", "func.derive_obligations", "func.preview_retention"]

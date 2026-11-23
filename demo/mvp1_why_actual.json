@@ -1,0 +1,236 @@
+{
+  "cut": {
+    "ledger_revision": "ce52471f9d90de98189b0e422e87c8aa72e868ddf7e15fde3f3be1f7b3d390c3"
+  },
+  "target": {
+    "kind": "change",
+    "change_id": "klstqowwmsnrswzkovysyquwlorwmlsq"
+  },
+  "decision": {
+    "state": "Conflict",
+    "judgments": [
+      {
+        "judgment": "5a1ca4a41a2e478af4e18a810ddf429c91cf226fa504b7a58ac207845248ceba",
+        "level": "Level2",
+        "conclusion": "Integrate",
+        "confirmed": false,
+        "premise_status": "Fresh",
+        "derived_from": [],
+        "decided_by": "masataka",
+        "reason": "evidence test",
+        "dispositions": [
+          {
+            "label": "D",
+            "proposal": "9592d68b4f003f5f939bcc5e132e73bc0a64b3d4de071a8053238e0b207f9a2c",
+            "proposer": "masataka",
+            "outcome": "Accept",
+            "summary": "ship",
+            "reason": "evidence test",
+            "milestone": null
+          }
+        ],
+        "evidence": [
+          {
+            "evidence": "4ecf9c891f90fed69ef23d0b287fcdc851e999a6ed56c33c47251f8e405cb3ca",
+            "claim": "smoke passed",
+            "artifact": "7a93071114477bc01ee85eae82e30dfec5b2fdcdb25d0267511d9e0a8e78de62",
+            "method": "command",
+            "state": "Unavailable"
+          }
+        ],
+        "evaluation_cut": {
+          "ledger_revision": "74db00b12b6bd1500790fe5d3b879f71dfb5e84b922e045380e249094ae26759",
+          "operation": "08521b326365e2e1001d742cec66cc17c9a50ba51b396f5a4f2f5aba14a4d7b81761be279cc34b3fbc4bb7965ed43f76faf51cca4648187362a02256027c25b4",
+          "context": "1bc8405191e7e897aa1354a956ec5c69e2f1bde02b1dc0ce39858240d1e87ceb",
+          "ruleset": "9ca24c886ad2958f642fd03730e8c62da1813c6d39472a743d5c8eab02a8f510"
+        },
+        "realization": {
+          "change": "klstqowwmsnrswzkovysyquwlorwmlsq",
+          "commit": "fe4481f40971cda50308ad79afae3421f2efe398",
+          "role": "Implement"
+        }
+      },
+      {
+        "judgment": "4beaa98f586d3ca81f4f551f5ef712b1d2e69aba1c79b658ff5e5eb5b1b3e383",
+        "level": "Level2",
+        "conclusion": "Integrate",
+        "confirmed": true,
+        "premise_status": "Fresh",
+        "derived_from": [
+          "acbbc9144d99bf4d8bcfe6f28da825548ce5fa1b899bdbc39e6ebd5fe902dfba"
+        ],
+        "decided_by": "masataka",
+        "reason": "idem test",
+        "dispositions": [
+          {
+            "label": "C",
+            "proposal": "a3184eb10fcab5ff27f55c517bd597fac85ddec88664d0d4f14637ba0572d338",
+            "proposer": "masataka",
+            "outcome": "Accept",
+            "summary": "keep api",
+            "reason": "idem test",
+            "milestone": null
+          }
+        ],
+        "evidence": [],
+        "evaluation_cut": {
+          "ledger_revision": "da9b7674fadbe86450dd1882376219b9d38b90a7938abab7679342313e263816",
+          "operation": "08521b326365e2e1001d742cec66cc17c9a50ba51b396f5a4f2f5aba14a4d7b81761be279cc34b3fbc4bb7965ed43f76faf51cca4648187362a02256027c25b4",
+          "context": "65a6761e345ce6c1d80cf00a410ba165a9671bb0ba6150232b42b09de18c2397",
+          "ruleset": "9ca24c886ad2958f642fd03730e8c62da1813c6d39472a743d5c8eab02a8f510"
+        },
+        "realization": {
+          "change": "klstqowwmsnrswzkovysyquwlorwmlsq",
+          "commit": "fe4481f40971cda50308ad79afae3421f2efe398",
+          "role": "Implement"
+        }
+      },
+      {
+        "judgment": "acbbc9144d99bf4d8bcfe6f28da825548ce5fa1b899bdbc39e6ebd5fe902dfba",
+        "level": "Level2",
+        "conclusion": "Integrate",
+        "confirmed": false,
+        "premise_status": "Fresh",
+        "derived_from": [],
+        "decided_by": "masataka",
+        "reason": "idem test",
+        "dispositions": [
+          {
+            "label": "C",
+            "proposal": "a3184eb10fcab5ff27f55c517bd597fac85ddec88664d0d4f14637ba0572d338",
+            "proposer": "masataka",
+            "outcome": "Accept",
+            "summary": "keep api",
+            "reason": "idem test",
+            "milestone": null
+          }
+        ],
+        "evidence": [],
+        "evaluation_cut": {
+          "ledger_revision": "0ff8a9b404104467c9798f7090e92fe514c70583f1f9384925e72c2f36751398",
+          "operation": "08521b326365e2e1001d742cec66cc17c9a50ba51b396f5a4f2f5aba14a4d7b81761be279cc34b3fbc4bb7965ed43f76faf51cca4648187362a02256027c25b4",
+          "context": "bca60974f6315af18d2318226d855e360e124bf9373606661380a947858a2564",
+          "ruleset": "9ca24c886ad2958f642fd03730e8c62da1813c6d39472a743d5c8eab02a8f510"
+        },
+        "realization": {
+          "change": "klstqowwmsnrswzkovysyquwlorwmlsq",
+          "commit": "fe4481f40971cda50308ad79afae3421f2efe398",
+          "role": "Implement"
+        }
+      },
+      {
+        "judgment": "0f721a717ce844891df6ffe8aaef82d8965639246e095c4ba7ffddd1c4515fc4",
+        "level": "Level2",
+        "conclusion": "Integrate",
+        "confirmed": true,
+        "premise_status": "Fresh",
+        "derived_from": [
+          "7b7c7d4250ab751399636ab057647c4c72d1f11a83c3e54d85436eca0209f864"
+        ],
+        "decided_by": "masataka",
+        "reason": "A を採用。既存クライアントを壊さず、互換性テストも通った。B は次のメジャー版まで延期",
+        "dispositions": [
+          {
+            "label": "A",
+            "proposal": "9f75416b963ea94e32783bfbd5aad031386ff8b1fe48b65e41da737019256269",
+            "proposer": "alice",
+            "outcome": "Accept",
+            "summary": "既存APIの互換性を維持し、list_users を追加する",
+            "reason": "A を採用。既存クライアントを壊さず、互換性テストも通った。B は次のメジャー版まで延期",
+            "milestone": null
+          },
+          {
+            "label": "B",
+            "proposal": "89c177d6d4a088631059c131b28fb68b651d2dc0a9390a55e9777d493cb3698d",
+            "proposer": "bob",
+            "outcome": "Defer",
+            "summary": "APIを簡素化するが既存の get_user 互換性を壊す",
+            "reason": "A を採用。既存クライアントを壊さず、互換性テストも通った。B は次のメジャー版まで延期",
+            "milestone": "次のメジャー版"
+          }
+        ],
+        "evidence": [
+          {
+            "evidence": "547bbf77bba52ecd320173e08920c63bc703b54f5ee90c6a440861db36afcd38",
+            "claim": "互換性テスト3件がすべて成功",
+            "artifact": "a9a0231b47deb5ad51ea9be33383ebfd3597c8e1591714623e55d1f85ce1ca03",
+            "method": "unittest",
+            "state": "RecordedOnly"
+          }
+        ],
+        "evaluation_cut": {
+          "ledger_revision": "87c09e68a4b645ae2d26690d76719b31b936742e45c912bcb74fdd98e769f782",
+          "operation": "2aeb725b1693b757cc2c7b5468eb9c7a598b0b827b01f075886b0469d5c8926e3e7752575e8fc4869536cdd94a86c4cfec51d837f213b4487f032ceeb91363b8",
+          "context": "f4f036f3d739d8d9c911ad90cbdf18fc2f5aa38a2026f2820f3893da9a371b03",
+          "ruleset": "9ca24c886ad2958f642fd03730e8c62da1813c6d39472a743d5c8eab02a8f510"
+        },
+        "realization": {
+          "change": "klstqowwmsnrswzkovysyquwlorwmlsq",
+          "commit": "ceb80e4b0453f2b5768a9c1f9412d6325d628f21",
+          "role": "Implement"
+        }
+      },
+      {
+        "judgment": "7b7c7d4250ab751399636ab057647c4c72d1f11a83c3e54d85436eca0209f864",
+        "level": "Level2",
+        "conclusion": "Integrate",
+        "confirmed": false,
+        "premise_status": "Fresh",
+        "derived_from": [],
+        "decided_by": "masataka",
+        "reason": "A を採用。既存クライアントを壊さず、互換性テストも通った。B は次のメジャー版まで延期",
+        "dispositions": [
+          {
+            "label": "A",
+            "proposal": "9f75416b963ea94e32783bfbd5aad031386ff8b1fe48b65e41da737019256269",
+            "proposer": "alice",
+            "outcome": "Accept",
+            "summary": "既存APIの互換性を維持し、list_users を追加する",
+            "reason": "A を採用。既存クライアントを壊さず、互換性テストも通った。B は次のメジャー版まで延期",
+            "milestone": null
+          },
+          {
+            "label": "B",
+            "proposal": "89c177d6d4a088631059c131b28fb68b651d2dc0a9390a55e9777d493cb3698d",
+            "proposer": "bob",
+            "outcome": "Defer",
+            "summary": "APIを簡素化するが既存の get_user 互換性を壊す",
+            "reason": "A を採用。既存クライアントを壊さず、互換性テストも通った。B は次のメジャー版まで延期",
+            "milestone": "次のメジャー版"
+          }
+        ],
+        "evidence": [
+          {
+            "evidence": "547bbf77bba52ecd320173e08920c63bc703b54f5ee90c6a440861db36afcd38",
+            "claim": "互換性テスト3件がすべて成功",
+            "artifact": "a9a0231b47deb5ad51ea9be33383ebfd3597c8e1591714623e55d1f85ce1ca03",
+            "method": "unittest",
+            "state": "RecordedOnly"
+          }
+        ],
+        "evaluation_cut": {
+          "ledger_revision": "14d963b70c33a1ee874f11e148e5d49855a0ec7f76bbce9aa896d09626d7e7f2",
+          "operation": "2aeb725b1693b757cc2c7b5468eb9c7a598b0b827b01f075886b0469d5c8926e3e7752575e8fc4869536cdd94a86c4cfec51d837f213b4487f032ceeb91363b8",
+          "context": "1a654145628eac99d81f2bed06e8d39ad25d2e6a2c3bdd51cbf07be313a3f255",
+          "ruleset": "9ca24c886ad2958f642fd03730e8c62da1813c6d39472a743d5c8eab02a8f510"
+        },
+        "realization": {
+          "change": "klstqowwmsnrswzkovysyquwlorwmlsq",
+          "commit": "ceb80e4b0453f2b5768a9c1f9412d6325d628f21",
+          "role": "Implement"
+        }
+      }
+    ]
+  },
+  "conflicts": [
+    {
+      "conflict": "da11bb20cceb4f23e884ad633b0624ee69919218ebba2f7d4aa00a777fe55155",
+      "kind": "LogicalContradiction",
+      "participants": [
+        "0f721a717ce844891df6ffe8aaef82d8965639246e095c4ba7ffddd1c4515fc4",
+        "4beaa98f586d3ca81f4f551f5ef712b1d2e69aba1c79b658ff5e5eb5b1b3e383"
+      ],
+      "unresolved": true
+    }
+  ]
+}

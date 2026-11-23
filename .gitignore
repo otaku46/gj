@@ -1,0 +1,18 @@
+# Local gj ledger and credentials
+.gj/
+
+# jj repository metadata
+.jj/
+
+# Python artifacts
+__pycache__/
+*.py[cod]
+.venv/
+.env
+.env.*
+
+# Rust build output
+rust/target/
+
+# Nested demo workspace (contains its own VCS and local ledger)
+demo/mvp1_repo/

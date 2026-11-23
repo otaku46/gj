@@ -1,0 +1,87 @@
+require = ["mod.model"]
+
+[schema.Attempt]
+kind = "node"
+role = "entity"
+fields = { actor = "PrincipalId", start_cut = "CutRef", purpose = "string", requirements = "RequirementId[]" }
+
+[schema.AttemptResult]
+kind = "node"
+role = "event"
+fields = { attempt = "AttemptId", recorder = "PrincipalId", kind = "proposal|change|evidence", proposal = "ProposalId?", anchor = "AnchorId?", evidence = "EvidenceId?" }
+
+[schema.Proposal]
+kind = "node"
+role = "entity"
+fields = { target = "SubjectRef", proposer = "PrincipalId", content = "Claim", reason = "Reason", start_cut = "CutRef", attempt = "AttemptId?" }
+
+[schema.Disposition]
+kind = "node"
+role = "entity"
+fields = { proposal = "ProposalId", outcome = "Accept|Partial|Reject|Defer|Hold", reason = "Reason", adopted_parts = "string[]", adopted_scope = "Scope?", revisit_scope = "Scope?", milestone = "string?" }
+
+[schema.Acceptance]
+kind = "node"
+role = "entity"
+fields = { strength = "Provisional|Strong", maturity = "Initial|Verified", defeat_tolerance = "Ordinary|ReconfirmationRequired" }
+
+[schema.Supersession]
+kind = "node"
+role = "entity"
+fields = { predecessor = "JudgmentId", replacement_scope = "Scope" }
+
+[schema.Judgment]
+kind = "node"
+role = "entity"
+fields = { target = "SubjectRef", level = "Level1|Level2", conclusion = "Accept|Defer|Reject|Hold|Integrate", claim = "Claim", reason = "Reason", scope = "Scope", premises = "PremiseManifestId", evidence = "EvidenceId[]", recorder = "PrincipalId", confirmation = "AuthorityRef?", acceptance = "Acceptance", vocabulary_version = "string", evaluation_cut = "CutRef", derived_from = "JudgmentId[]", supersedes = "Supersession[]", dispositions = "Disposition[]", revisit_scope = "Scope?", milestone = "string?" }
+
+[schema.Conflict]
+kind = "node"
+role = "entity"
+fields = { participants = "JudgmentId[]", kind = "LogicalContradiction|ResourceInterference|ScopeCollision|ArchitecturalIncompatibility|GoalTradeoff", overlap = "Scope", detected_at = "CutRef", detector = "PrincipalId", detection_premises = "PremiseManifestId", evidence = "EvidenceId[]" }
+
+[schema.EdgeConfirmation]
+kind = "node"
+role = "entity"
+fields = { guard = "Scope", recorder = "PrincipalId", authority = "AuthorityRef", evaluation_cut = "CutRef", evidence = "EvidenceId[]" }
+
+[schema.Supports]
+kind = "edge"
+from = "schema.Judgment"
+to = "schema.Judgment"
+fields = { from = "JudgmentId", to = "JudgmentId", confirmation = "EdgeConfirmation" }
+
+[schema.Qualifies]
+kind = "edge"
+from = "schema.Judgment"
+to = "schema.Judgment"
+fields = { from = "JudgmentId", to = "JudgmentId", confirmation = "EdgeConfirmation", condition = "Scope" }
+
+[schema.Defeats]
+kind = "edge"
+from = "schema.Judgment"
+to = "schema.Judgment"
+fields = { from = "JudgmentId", to = "JudgmentId", confirmation = "EdgeConfirmation" }
+
+[schema.Resolves]
+kind = "edge"
+from = "schema.Judgment"
+to = "schema.Conflict"
+fields = { from = "JudgmentId", to = "ConflictId", confirmation = "EdgeConfirmation", selected = "JudgmentId[]" }
+
+[schema.AcknowledgesTension]
+kind = "edge"
+from = "schema.Judgment"
+to = "schema.Conflict"
+fields = { from = "JudgmentId", to = "ConflictId", confirmation = "EdgeConfirmation" }
+
+[func.validate_judgment]
+intent = "判断の対象、採否、参照、系譜を検証する"
+input = ["schema.Judgment"]
+output = ["schema.Diagnostic"]
+design_notes = "JD-1–4 / PL-1。対象種別と参照の一致を要求する。Integrate は単一の統合対象と重複のない1件以上の Disposition を持つ。Partial は採用箇所か条件を、Defer は再評価条件か節目を持つ。derived_from と supersedes を合わせた閉路を拒否する。Acceptance は確定権限や弁証結果を決めない。 Level 2 の解決は target が Conflict の Accept と対応する Resolves（選択済み参加者）または AcknowledgesTension で表す。権限変更は AuthorityChange が、権限を対象にする確定判断を参照する。別々の Integrate が同じ Proposal を含む場合、同一の照会対象・適用範囲で明示された supersedes に従う。公開順だけで以前の採否を上書きしない。 弁証辺の永続種別には Supports、Qualifies、Defeats、Resolves、AcknowledgesTension の IR 名をそれぞれ使う。payload の from/to は端点の ID とし、confirmation と該当する辺固有フィールドを格納する。"
+
+[mod.judgment]
+purpose = "並列作業、判断、案ごとの採否および弁証関係を表す"
+schemas = ["schema.Attempt", "schema.AttemptResult", "schema.Proposal", "schema.Disposition", "schema.Acceptance", "schema.Supersession", "schema.Judgment", "schema.Conflict", "schema.EdgeConfirmation", "schema.Supports", "schema.Qualifies", "schema.Defeats", "schema.Resolves", "schema.AcknowledgesTension"]
+funcs = ["func.validate_judgment"]

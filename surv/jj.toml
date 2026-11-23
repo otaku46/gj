@@ -1,0 +1,78 @@
+require = ["mod.model", "mod.ledger"]
+
+[schema.RealizationSnapshot]
+kind = "node"
+role = "entity"
+fields = { change = "ChangeId", operation = "JjOperationId", commit = "CommitId", tree = "TreeHash", captured_by = "PrincipalId", captured_at = "timestamp" }
+
+[schema.ChangeAnchor]
+kind = "node"
+role = "entity"
+fields = { change = "ChangeId", operation = "JjOperationId", snapshot = "RealizationSnapshotId" }
+
+[schema.RealizationLink]
+kind = "node"
+role = "entity"
+fields = { judgment = "JudgmentId", anchor = "AnchorId", role = "Implement|Test|Migrate|Document", recorder = "PrincipalId" }
+
+[schema.LinkRetraction]
+kind = "node"
+role = "event"
+fields = { link = "RealizationLinkId", reason = "Reason", confirmation = "AuthorityRef", evaluation_cut = "CutRef" }
+
+[schema.RewriteMapping]
+kind = "node"
+role = "entity"
+fields = { source = "AnchorId", destination = "AnchorId", source_part = "string?", destination_part = "string?" }
+
+[schema.RewriteRecord]
+kind = "node"
+role = "event"
+fields = { kind = "Amend|Rebase|Split|Squash|Undo", before = "JjOperationId", after = "JjOperationId", sources = "AnchorId[]", destinations = "AnchorId[]", mappings = "RewriteMapping[]", provenance = "ObjectId" }
+
+[schema.CodeConflictSide]
+kind = "node"
+role = "entity"
+fields = { label = "string", object = "ObjectId?", missing_reason = "string?" }
+
+[schema.CodeConflict]
+kind = "node"
+role = "entity"
+fields = { anchor = "AnchorId", path = "string", sides = "CodeConflictSide[]", observed_at = "CutRef" }
+
+[schema.CodeResolution]
+kind = "node"
+role = "entity"
+fields = { conflict = "CodeConflictId", judgment = "JudgmentId", result_anchor = "AnchorId", chosen_sides = "string[]", combined = "bool" }
+
+[schema.JjOperationInput]
+kind = "node"
+role = "request"
+fields = { before = "JjOperationId?", after = "JjOperationId", selected_commit = "CommitId?", actor = "PrincipalId" }
+
+[schema.JjObservation]
+kind = "node"
+role = "response"
+fields = { operation = "JjOperationId", snapshots = "RealizationSnapshot[]", anchors = "ChangeAnchor[]", rewrites = "RewriteRecord[]", conflicts = "CodeConflict[]", diagnostics = "Diagnostic[]" }
+
+[schema.RealizationTrace]
+kind = "node"
+role = "report"
+fields = { direct = "RealizationLink[]", inherited = "RealizationLink[]", rewrites = "RewriteRecord[]", resolutions = "CodeResolution[]", missing = "Diagnostic[]" }
+
+[func.observe_jj]
+intent = "jj operation に固定された版、書き換え、コード衝突を観測する"
+input = ["schema.JjOperationInput"]
+output = ["schema.JjObservation"]
+design_notes = "CA-1–4。working copy のスナップショットを作らない。候補が複数なら operation または commit の指定を求める。op log と保存済みの対応が不一致なら検証エラー。分割先の箇所対応は確認できたものだけ記録し、類似だけで補わない。 abandon・describe などその他の操作は既定で版の観測のみを記録する。明示された書き換え対応がなければ由来は不明とし、RewriteRecord を推測で発行しない。 Observation は先に内容アドレス化する RealizationSnapshot と、その ID を参照する ChangeAnchor を返す。アンカーの change と operation が参照先の座標と一致することを公開時に検証する。"
+
+[func.trace_realization]
+intent = "現在のコード版から直接の判断と書き換え経由の来歴をたどる"
+input = ["schema.CutRef", "schema.SubjectRef", "schema.LedgerView"]
+output = ["schema.RealizationTrace"]
+design_notes = "amend/rebase は一意な ChangeId 対応、split は確認済みの分割元と対応箇所、squash は確認済みの各統合元をたどる。undo は復元された版から調べ、台帳上の判断を撤回しない。リンク撤回は切断面に従う。引き継いだ由来に検証済みの状態を移さない。コード衝突の解消判断と判断間の衝突を区別する。"
+
+[mod.jj]
+purpose = "jj の操作と不変な判断の来歴を接続する"
+schemas = ["schema.RealizationSnapshot", "schema.ChangeAnchor", "schema.RealizationLink", "schema.LinkRetraction", "schema.RewriteMapping", "schema.RewriteRecord", "schema.CodeConflictSide", "schema.CodeConflict", "schema.CodeResolution", "schema.JjOperationInput", "schema.JjObservation", "schema.RealizationTrace"]
+funcs = ["func.observe_jj", "func.trace_realization"]

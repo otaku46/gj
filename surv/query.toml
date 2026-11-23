@@ -1,0 +1,129 @@
+require = ["mod.model", "mod.judgment", "mod.ledger", "mod.jj", "mod.verification"]
+
+[schema.QueryRequest]
+kind = "node"
+role = "request"
+fields = { target = "SubjectRef", cut = "CutRef?", operation = "JjOperationId?", compare_from = "CutRef?" }
+
+[schema.RationaleQuery]
+kind = "node"
+role = "entity"
+fields = { target = "SubjectRef", cut = "CutRef", ledger = "LedgerView", realization = "RealizationTrace", compare_from = "CutRef?" }
+
+[schema.QueryEvidence]
+kind = "node"
+role = "report"
+fields = { query = "RationaleQuery", evidence = "EvidenceAssessment" }
+
+[schema.QueryVerification]
+kind = "node"
+role = "report"
+fields = { query = "RationaleQuery", verification = "VerificationSummary" }
+
+[schema.QueryEvaluation]
+kind = "node"
+role = "report"
+fields = { query = "RationaleQuery", verification = "VerificationSummary", decision = "DecisionSummary" }
+
+[schema.JudgmentEvaluation]
+kind = "node"
+role = "entity"
+fields = { judgment = "JudgmentId", conclusion = "Accept|Defer|Reject|Hold|Integrate", claim = "Claim", scope = "Match|Outside|Unknown", premises = "Fresh|Drifted|Unknown", superseded_by = "JudgmentId[]", dialectic = "In|Out|Undecided|Unevaluated" }
+
+[schema.ConflictEvaluation]
+kind = "node"
+role = "entity"
+fields = { conflict = "ConflictId", state = "Stale|Unknown|Active|Inactive|Resolved|Acknowledged", selected = "JudgmentId[]", resolvers = "JudgmentId[]", missing = "Diagnostic[]" }
+
+[schema.DecisionSummary]
+kind = "node"
+role = "report"
+fields = { state = "Resolved|Conflict|Unknown|NotApplicable", selected = "JudgmentId[]", reasons = "Reason[]", judgments = "JudgmentEvaluation[]", conflicts = "ConflictEvaluation[]", missing = "Diagnostic[]" }
+
+[schema.ProposalTrace]
+kind = "node"
+role = "report"
+fields = { proposal = "ProposalId", attempt = "AttemptId?", start_cut = "CutRef", actor = "PrincipalId", disposition = "Disposition", evidence = "EvidenceId[]" }
+
+[schema.RationaleTrace]
+kind = "node"
+role = "report"
+fields = { decision = "JudgmentId", evaluation_cut = "CutRef", published_revision = "LedgerRevisionId", confirmed_by = "AuthorityRef?", compared = "ProposalTrace[]" }
+
+[schema.ImpactCause]
+kind = "node"
+role = "report"
+fields = { kind = "Premise|ScopeAttribute|Inventory|RequirementVersion", key = "string", provider = "string?", inventory = "InventoryKey?", before = "ObjectId?", after = "ObjectId?", comparison = "Changed|Unknown" }
+
+[schema.ImpactStep]
+kind = "node"
+role = "report"
+fields = { kind = "Reference|Supersession|Dialectic|ConflictParticipation", from_id = "ObjectId", to_id = "ObjectId", record = "ObjectId" }
+
+[schema.ImpactCandidate]
+kind = "node"
+role = "report"
+fields = { judgment = "JudgmentId", cause = "ImpactCause", seed = "ObjectId", path = "ImpactStep[]" }
+
+[schema.ImpactReport]
+kind = "node"
+role = "report"
+fields = { before = "CutRef", after = "CutRef", candidates = "ImpactCandidate[]", missing = "Diagnostic[]" }
+
+[schema.DerivedResult]
+kind = "node"
+role = "report"
+fields = { decision = "DecisionSummary", verification = "VerificationSummary", realization = "RealizationTrace", history = "RationaleTrace[]", impact = "ImpactReport?" }
+
+[schema.LiveAvailability]
+kind = "node"
+role = "report"
+fields = { artifact = "ArtifactHash", state = "Available|Missing|Protected|Unknown" }
+
+[schema.DerivationResult]
+kind = "node"
+role = "response"
+fields = { cut = "CutRef", target = "SubjectRef", derived = "DerivedResult", live_availability = "LiveAvailability[]" }
+
+[func.prepare_query]
+intent = "固定した照会入力を読み込みコード版から判断へ逆引きする"
+input = ["schema.QueryRequest"]
+output = ["schema.RationaleQuery"]
+design_notes = "過去照会は同じ CutRef の観測を使い再観測しない。現在照会は operation、台帳、観測、規則を固定する。既存の判断が作成時に見た切断面と公開されたリビジョンを別々に返す。 現在照会は observe_jj で operation を固定し、規則の取得元に従って ContextSnapshot を作成・保存する。監視対象ごとに共通の InventoryKey を使う。その scope_key は Scope の条件集合だけを ID-3 で正準化し、レコード種別 InventoryScope として内容ハッシュ化する。InventoryBinding と InventoryObservation で一覧キー・取得元・scope_key の全項目を照合する。一覧要素を同じ述語で評価したメンバー ID 集合を保存する。取得失敗や結果を変える不明があれば members を省略する。歴史照会はこの集合をそのまま使う。read_revision(cut) の LedgerView と trace_realization(cut, target, ledger) の結果を RationaleQuery にまとめる。"
+
+[func.assess_query_evidence]
+intent = "照会の固定入力から証拠状態を評価する"
+input = ["schema.RationaleQuery"]
+output = ["schema.QueryEvidence"]
+design_notes = "assess_evidence に cut と ledger を渡し、得た EvidenceAssessment を元の照会に添える。"
+
+[func.derive_query_verification]
+intent = "照会対象の検証義務と充足を導出する"
+input = ["schema.QueryEvidence"]
+output = ["schema.QueryVerification"]
+design_notes = "derive_obligations に cut、target、ledger、EvidenceAssessment を渡し、VerificationSummary を元の照会に添える。"
+
+[func.derive_decision]
+intent = "適用性と grounded extension から採否を導出する"
+input = ["schema.QueryVerification"]
+output = ["schema.QueryEvaluation"]
+design_notes = "VS-1–3。確定権限、三値の適用条件と漂流、範囲付き置き換えを順に評価する。Qualifies は確定済みの範囲制限を加える。Defeats だけを攻撃とし、有限グラフの最小不動点を求める。Resolves の選択は extension 計算後に反映し、解決者の defeat で再評価する。明示 Conflict だけを使い、両立しない解決を選ばない。GoalTradeoff の承認は選択集合を変えない。 Scope・辺ガードは同じ照会 target と CutRef の ContextSnapshot 属性で SC-1 の三値評価をする。Qualifies の既知ガードが一致した条件を対象 Scope に論理積で加える。ガードが不明な場合は条件を適用した場合と外した場合を比べ、取りうる適用判定が一致したときだけその値を返す。複数の不明ガードも組合せ全体で比較する。Qualifies の始点が敗北しても既に確定した制限は残る。Defeats は始点・終点が適用候補でガード一致のときだけ攻撃とする。Resolves/AcknowledgesTension は衝突の重複範囲とガードが一致し、始点が in のときに効く。照会結果を変えうるガード不明は Unknown に伝播する。 個別前提と外延監視を同じ切断面で照合し、いずれかに確定した差があれば Drifted、次に不足があれば Unknown、全一致または明示された Declared 空なら Fresh とする。Manifest が Unknown なら Unknown。Drifted と Unknown はともに攻撃グラフから外して Unevaluated とし、送受の攻撃を取り除き、根拠を返す。置き換えの効力は範囲一致で決まり、後継の前提漂流だけでは旧判断を戻さない。 候補は結論と Claim の ID-3 正準バイト列が一致する場合に同一の結論として束ねる。Integrate はさらに Disposition の正準集合も一致することを要する。本文の Unicode 正規化を行わない。有効な明示 Conflict はこの集約で隠さず、適用候補の結論が複数で両立性が不明なら Unknown とする。明示的置き換えがない別 Integrate の採否は公開順だけで上書きしない。判断結果と入力の VerificationSummary を QueryEvaluation にまとめる。"
+
+[func.trace_impact]
+intent = "PM-2 の前提・範囲・要件の更新から判断への参照経路を返す"
+input = ["schema.RationaleQuery"]
+output = ["schema.ImpactReport"]
+design_notes = "compare_from 指定時に限り実行する。2つの CutRef の固定観測・可視な要件末尾版を比較し、変化した前提キー、Scope 属性、監視一覧、要件版を起点とする。値の欠落で比較できない場合は原因を Unknown として示す。両切断面から直接参照をたどり、置き換え、弁証辺、衝突参加を通じて判断へ進む。経路は原因ごと・判断ごとに最短のものを一つ返し、同長なら ID-3 のバイト順で選ぶ。path は探索順に保持する。新旧の両切断面を指定したときに同じ結果を再現できるよう、観測し直さない。"
+
+[func.explain_rationale]
+intent = "判断、採否、検証状態と現在の取得可否を返す"
+input = ["schema.QueryEvaluation"]
+output = ["schema.DerivationResult"]
+design_notes = "VO-2 / VS-4–5。採否と義務の充足を独立に導出する。統合判断から案ごとの採否、Proposal、Attempt、検証結果をたどる。同一 CutRef の derived を安定順序で返し、現在の外部取得可否だけを live_availability として別に観測する。 義務は QueryEvaluation に含まれる VerificationSummary をそのまま使う。derived の各判断には履歴上の conclusion と claim を含める。 compare_from があれば trace_impact を呼んで impact に格納する。指定がない場合は impact を省略する。"
+
+[mod.query]
+boundary = { cli = ["gj why", "gj status"] }
+purpose = "gj why と gj status の再現可能な照会を組み立てる"
+schemas = ["schema.QueryRequest", "schema.RationaleQuery", "schema.QueryEvidence", "schema.QueryVerification", "schema.QueryEvaluation", "schema.JudgmentEvaluation", "schema.ConflictEvaluation", "schema.DecisionSummary", "schema.ProposalTrace", "schema.RationaleTrace", "schema.ImpactCause", "schema.ImpactStep", "schema.ImpactCandidate", "schema.ImpactReport", "schema.DerivedResult", "schema.LiveAvailability", "schema.DerivationResult"]
+funcs = ["func.prepare_query", "func.assess_query_evidence", "func.derive_query_verification", "func.derive_decision", "func.trace_impact", "func.explain_rationale"]
+pipeline = ["func.prepare_query", "func.assess_query_evidence", "func.derive_query_verification", "func.derive_decision", "func.explain_rationale"]

@@ -1,0 +1,60 @@
+# 親の授権で準備した子の要求を、祖先失効の前後で公開する有限モデル。
+[behavior.authority_revocation]
+owner = "mod.ledger"
+terminal = "revoked and late_attempted and early_read"
+
+[behavior.authority_revocation.vars]
+revision = "int(0..2)"
+revoked_at = "int(0..2)"
+revoked = "bool"
+queued = "bool"
+cached_permit = "bool"
+early_committed = "bool"
+early_revision = "int(0..2)"
+late_attempted = "bool"
+late_committed = "bool"
+early_read = "bool"
+early_visible = "bool"
+
+[behavior.authority_revocation.init]
+revision = 1
+revoked_at = 0
+revoked = false
+queued = false
+cached_permit = false
+early_committed = false
+early_revision = 0
+late_attempted = false
+late_committed = false
+early_read = false
+early_visible = false
+
+[behavior.authority_revocation.action.prepare]
+guard = "not queued and not revoked"
+update = { queued = "true", cached_permit = "true" }
+
+[behavior.authority_revocation.action.commit_early]
+ref = "func.publish"
+guard = "queued and not revoked and not early_committed"
+update = { early_committed = "cached_permit and revision == 1", early_revision = "revision" }
+
+[behavior.authority_revocation.action.revoke_ancestor]
+ref = "func.publish"
+guard = "early_committed and not revoked"
+update = { revoked = "true", revision = "revision + 1", revoked_at = "revision + 1" }
+
+[behavior.authority_revocation.action.publish_queued_confirmation]
+ref = "func.publish"
+guard = "queued and revoked and not late_attempted"
+update = { late_attempted = "true", late_committed = "cached_permit and revision == 1" }
+
+[behavior.authority_revocation.action.read_historical_confirmation]
+ref = "func.read_revision"
+guard = "revoked and not early_read"
+update = { early_read = "true", early_visible = "early_committed and early_revision < revoked_at" }
+
+[behavior.authority_revocation.invariant.denied_after_ancestor_revocation]
+expr = "revoked_at == 0 or not late_committed"
+
+[behavior.authority_revocation.invariant.historical_confirmation_remains_visible]
+expr = "not early_read or early_visible"

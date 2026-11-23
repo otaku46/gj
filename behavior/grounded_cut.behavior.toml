@@ -1,0 +1,78 @@
+# 2判断、自己攻撃なし。A の範囲付き置換と、全ての辺の組を探索する。
+[behavior.grounded_cut]
+owner = "mod.query"
+terminal = "phase == 'done'"
+
+[behavior.grounded_cut.vars]
+phase = "enum(configure, first, change_live, second, done)"
+inside = "bool"
+replace = "bool"
+ab = "bool"
+ba = "bool"
+a = "bool"
+b = "bool"
+first_a = "bool"
+first_b = "bool"
+live_missing = "bool"
+
+[behavior.grounded_cut.init]
+phase = "configure"
+inside = false
+replace = false
+ab = false
+ba = false
+a = false
+b = false
+first_a = false
+first_b = false
+live_missing = false
+
+[behavior.grounded_cut.action.enable_inside]
+guard = "phase == 'configure' and not inside"
+update = { inside = "true" }
+
+[behavior.grounded_cut.action.enable_replace]
+guard = "phase == 'configure' and not replace"
+update = { replace = "true" }
+
+[behavior.grounded_cut.action.enable_ab]
+guard = "phase == 'configure' and not ab"
+update = { ab = "true" }
+
+[behavior.grounded_cut.action.enable_ba]
+guard = "phase == 'configure' and not ba"
+update = { ba = "true" }
+
+[behavior.grounded_cut.action.freeze_cut]
+ref = "func.prepare_query"
+guard = "phase == 'configure'"
+update = { phase = "'first'" }
+
+[behavior.grounded_cut.action.iterate]
+ref = "func.derive_decision"
+guard = "(phase == 'first' or phase == 'second') and ((a != ((not replace or not inside) and (not ba or (ab and a)))) or (b != (not (ab and (not replace or not inside)) or (ba and b))))"
+update = { a = "(not replace or not inside) and (not ba or (ab and a))", b = "not (ab and (not replace or not inside)) or (ba and b)" }
+
+[behavior.grounded_cut.action.save_first]
+ref = "func.explain_rationale"
+guard = "phase == 'first' and a == ((not replace or not inside) and (not ba or (ab and a))) and b == (not (ab and (not replace or not inside)) or (ba and b))"
+update = { phase = "'change_live'", first_a = "a", first_b = "b" }
+
+[behavior.grounded_cut.action.rerun_with_live_artifact_missing]
+ref = "func.prepare_query"
+guard = "phase == 'change_live'"
+update = { phase = "'second'", live_missing = "true", a = "false", b = "false" }
+
+[behavior.grounded_cut.action.finish]
+ref = "func.explain_rationale"
+guard = "phase == 'second' and a == ((not replace or not inside) and (not ba or (ab and a))) and b == (not (ab and (not replace or not inside)) or (ba and b))"
+update = { phase = "'done'" }
+
+[behavior.grounded_cut.invariant.matches_two_node_grounded_extension]
+expr = "(phase != 'change_live' and phase != 'done') or (a == ((not replace or not inside) and not ba) and b == (not (ab and (not replace or not inside))))"
+
+[behavior.grounded_cut.invariant.superseded_only_inside]
+expr = "(phase != 'change_live' and phase != 'done') or ((not (replace and inside) or not a) and (not (replace and not inside and not ba) or a))"
+
+[behavior.grounded_cut.invariant.same_cut_same_result]
+expr = "phase != 'done' or (live_missing and a == first_a and b == first_b)"

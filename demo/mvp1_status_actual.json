@@ -1,0 +1,76 @@
+{
+  "head": "ce52471f9d90de98189b0e422e87c8aa72e868ddf7e15fde3f3be1f7b3d390c3",
+  "premises": [
+    {
+      "key": "tests/test_api.py",
+      "manifest": "38bb700fbc37ac2e3815db231780830acd2d1b8538a1449b6dca2fbee0fcf38e",
+      "provider": "local-file-sha256",
+      "status": "Fresh",
+      "expected": "a168c6baf7d039391d334c55652e10ac11aa700814b370c9f725d31008661d33",
+      "actual": "a168c6baf7d039391d334c55652e10ac11aa700814b370c9f725d31008661d33",
+      "affected_judgments": [
+        "0f721a717ce844891df6ffe8aaef82d8965639246e095c4ba7ffddd1c4515fc4",
+        "4beaa98f586d3ca81f4f551f5ef712b1d2e69aba1c79b658ff5e5eb5b1b3e383",
+        "5a1ca4a41a2e478af4e18a810ddf429c91cf226fa504b7a58ac207845248ceba",
+        "7b7c7d4250ab751399636ab057647c4c72d1f11a83c3e54d85436eca0209f864",
+        "acbbc9144d99bf4d8bcfe6f28da825548ce5fa1b899bdbc39e6ebd5fe902dfba"
+      ]
+    },
+    {
+      "key": "ast:api.py:get_user",
+      "manifest": "38bb700fbc37ac2e3815db231780830acd2d1b8538a1449b6dca2fbee0fcf38e",
+      "provider": "python-ast-signature",
+      "status": "Fresh",
+      "expected": "get_user(user_id, include_deleted=False, tenant=None)",
+      "actual": "get_user(user_id, include_deleted=False, tenant=None)",
+      "affected_judgments": [
+        "0f721a717ce844891df6ffe8aaef82d8965639246e095c4ba7ffddd1c4515fc4",
+        "4beaa98f586d3ca81f4f551f5ef712b1d2e69aba1c79b658ff5e5eb5b1b3e383",
+        "5a1ca4a41a2e478af4e18a810ddf429c91cf226fa504b7a58ac207845248ceba",
+        "7b7c7d4250ab751399636ab057647c4c72d1f11a83c3e54d85436eca0209f864",
+        "acbbc9144d99bf4d8bcfe6f28da825548ce5fa1b899bdbc39e6ebd5fe902dfba"
+      ]
+    },
+    {
+      "key": "ast:api.py:get_user",
+      "manifest": "0ae25ff8b897d36545157cf905cedee5195a1ace08244d1e93c83befc7f57528",
+      "provider": "python-ast-signature",
+      "status": "Fresh",
+      "expected": "get_user(user_id, include_deleted=False, tenant=None)",
+      "actual": "get_user(user_id, include_deleted=False, tenant=None)",
+      "affected_judgments": []
+    }
+  ],
+  "judgments": [
+    {
+      "judgment": "5a1ca4a41a2e478af4e18a810ddf429c91cf226fa504b7a58ac207845248ceba",
+      "conclusion": "Integrate",
+      "level": "Level2",
+      "premises": "38bb700fbc37ac2e3815db231780830acd2d1b8538a1449b6dca2fbee0fcf38e"
+    },
+    {
+      "judgment": "4beaa98f586d3ca81f4f551f5ef712b1d2e69aba1c79b658ff5e5eb5b1b3e383",
+      "conclusion": "Integrate",
+      "level": "Level2",
+      "premises": "38bb700fbc37ac2e3815db231780830acd2d1b8538a1449b6dca2fbee0fcf38e"
+    },
+    {
+      "judgment": "acbbc9144d99bf4d8bcfe6f28da825548ce5fa1b899bdbc39e6ebd5fe902dfba",
+      "conclusion": "Integrate",
+      "level": "Level2",
+      "premises": "38bb700fbc37ac2e3815db231780830acd2d1b8538a1449b6dca2fbee0fcf38e"
+    },
+    {
+      "judgment": "0f721a717ce844891df6ffe8aaef82d8965639246e095c4ba7ffddd1c4515fc4",
+      "conclusion": "Integrate",
+      "level": "Level2",
+      "premises": "38bb700fbc37ac2e3815db231780830acd2d1b8538a1449b6dca2fbee0fcf38e"
+    },
+    {
+      "judgment": "7b7c7d4250ab751399636ab057647c4c72d1f11a83c3e54d85436eca0209f864",
+      "conclusion": "Integrate",
+      "level": "Level2",
+      "premises": "38bb700fbc37ac2e3815db231780830acd2d1b8538a1449b6dca2fbee0fcf38e"
+    }
+  ]
+}

@@ -1,0 +1,7 @@
+[project]
+name = "gj"
+description = "Versioned Judgment Graph Spec1.1"
+
+[paths]
+ir_root = "surv"
+behavior_root = "behavior"
