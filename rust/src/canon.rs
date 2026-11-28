@@ -150,6 +150,11 @@ pub fn artifact_hash(data: &[u8]) -> String {
     blake3::hash(data).to_hex().to_string()
 }
 
+/// Content id of an arbitrary canonical value (canon.value_hash).
+pub fn value_hash(v: &Value) -> String {
+    blake3::hash(&encode(&canonicalize(v))).to_hex().to_string()
+}
+
 /// Python `json.dumps(v, ensure_ascii=False, sort_keys=True)` — default
 /// separators `(", ", ": ")`. Used for decide input_digest so digests
 /// match the Python implementation byte-for-byte.

@@ -8,9 +8,13 @@ import tempfile
 import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from gj import canon, cli, records
-from gj.store import Ledger, StaleParent
+from gj.store import Ledger, KeyConflict, StaleParent
+
+import signkeys
+import authority_tx
 
 
 def edge_payload(kind, **extra):
@@ -93,6 +97,109 @@ class StorePublishTest(unittest.TestCase):
         self.assertEqual(rts, ["PremiseManifest", "PremiseManifest"])
 
 
+class PublishInterruptionTest(unittest.TestCase):
+    """MVP-3: a publish that fails after the object writes but before
+    the HEAD update leaves the old head untouched — the new judgment,
+    link and ingest receipt stay invisible. Resending the same event
+    key then publishes the complete set exactly once; a stale parent
+    and a different input under the same key are both rejected."""
+
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp()
+        self.ledger = Ledger.create(self.tmp)
+        self.ledger.publish([("base", "PremiseManifest",
+                              records.manifest_declared_empty())])
+        self.head0 = self.ledger.head()
+        self.judgment = records.mk(
+            "Judgment",
+            target=records.subject("change_anchor", anchor="a" * 64),
+            level="Level2", conclusion="Accept",
+            claim=records.claim("DesignChoice", "x"),
+            reason=records.reason("x"),
+            scope=records.scope_declared_empty(), premises="m" * 64,
+            evidence=[], recorder="a",
+            acceptance=records.mk("Acceptance", strength="Strong",
+                                  maturity="Initial",
+                                  defeat_tolerance="Ordinary"),
+            vocabulary_version="v",
+            evaluation_cut={"ledger_revision": self.head0,
+                            "operation": "op", "context": "c" * 64,
+                            "ruleset": "r" * 64},
+            derived_from=[], supersedes=[], dispositions=[])
+        self.jid = records.oid("Judgment", self.judgment)
+        self.link = records.mk(
+            "RealizationLink", judgment=self.jid, anchor="b" * 64,
+            role="Implement", recorder="a")
+        self.lid = records.oid("RealizationLink", self.link)
+
+    def _tx(self):
+        return [("j", "Judgment", self.judgment),
+                ("l", "RealizationLink", self.link)]
+
+    def _publish(self, **kw):
+        args = dict(expected_parent=self.head0, source="agent",
+                    event_id="evt-int", input_digest="d1",
+                    result_ids=[self.jid, self.lid])
+        args.update(kw)
+        return self.ledger.publish_idempotent(self._tx(), **args)
+
+    def test_interrupted_publish_is_invisible_and_retry_is_exact(self):
+        # fail inside _publish_locked after every put_object but before
+        # _set_head — the Revision object lands on disk, HEAD does not
+        orig = Ledger._set_head
+
+        def boom(_self, _rid):
+            raise RuntimeError("injected HEAD write failure")
+
+        Ledger._set_head = boom
+        try:
+            with self.assertRaises(RuntimeError):
+                self._publish()
+        finally:
+            Ledger._set_head = orig
+
+        self.assertEqual(self.ledger.head(), self.head0)
+        objs = self.ledger.visible_objects(self.head0)
+        self.assertNotIn(self.jid, objs)
+        self.assertNotIn(self.lid, objs)
+        self.assertFalse(any(rt == "IngestReceipt"
+                             for rt, _ in objs.values()))
+
+        # objects written by the failed attempt are unreachable orphans;
+        # resending the same event key publishes the complete set once
+        rid, _ = self._publish()
+        self.assertEqual(self.ledger.head(), rid)
+        objs = self.ledger.visible_objects(rid)
+        self.assertIn(self.jid, objs)
+        self.assertIn(self.lid, objs)
+        self.assertEqual(sum(1 for rt, _ in objs.values()
+                             if rt == "RealizationLink"), 1)
+        receipts = [p for rt, p in objs.values()
+                    if rt == "IngestReceipt"]
+        self.assertEqual(len(receipts), 1)
+        self.assertEqual(sorted(receipts[0]["result_ids"]),
+                         sorted([self.jid, self.lid]))
+
+        # identical resend at the current head replays without a new
+        # revision
+        rid2, receipt = self._publish(expected_parent=rid)
+        self.assertIsNone(rid2)
+        self.assertEqual(self.ledger.head(), rid)
+
+        # stale evaluation cut: the same key under the OLD parent is
+        # rejected before the receipt lookup can replay it
+        with self.assertRaises(StaleParent):
+            self.ledger.publish_idempotent(
+                self._tx(), expected_parent=self.head0,
+                source="agent", event_id="evt-int",
+                input_digest="d1", result_ids=[self.jid, self.lid])
+
+        # same event key, different input -> rejected, HEAD unchanged
+        with self.assertRaises(KeyConflict):
+            self._publish(expected_parent=rid, input_digest="d2")
+        self.assertEqual(self.ledger.head(), rid)
+
+
 class AuthorityRevocationTest(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.mkdtemp()
@@ -102,22 +209,24 @@ class AuthorityRevocationTest(unittest.TestCase):
             "Authority", principal="alice",
             operations=["ConfirmJudgment", "Delegate"], scope=scope)
         gid = records.oid("Authority", genesis)
+        # N2-R7/R10: non-root grants must be issued by a canonical
+        # grant transaction in a LATER revision — the genesis
+        # authority publishes alone first
+        self.ledger.publish([("g", "Authority", genesis)])
+        rev1 = self.ledger.head()
         child = records.mk(
             "Authority", principal="bob", operations=["ConfirmJudgment"],
             scope=scope, grantor="alice",
-            grant_cut={"ledger_revision": "0" * 64, "operation": "op",
+            grant_cut={"ledger_revision": rev1, "operation": "op",
                        "context": "c" * 64, "ruleset": "r" * 64},
             parent_grant=gid)
         cid = records.oid("Authority", child)
-        self.ledger.publish([
-            ("g", "Authority", genesis), ("c", "Authority", child)])
+        authority_tx.grant_tx(self.ledger, child, gid, "alice")
         # before revocation bob holds ConfirmJudgment
         self.assertEqual(
             cli._authority_for(self.ledger, "bob", "ConfirmJudgment"), cid)
-        revoke = records.mk(
-            "AuthorityChange", kind="Revoke", authority=cid,
-            judgment="j" * 64, recorder="alice")
-        self.ledger.publish([("r", "AuthorityChange", revoke)])
+        # N2-R10: only the canonical revoke transaction counts
+        authority_tx.revoke_tx(self.ledger, cid, gid, "alice")
         # after revocation bob's grant (and any descendant) is dead
         self.assertIsNone(
             cli._authority_for(self.ledger, "bob", "ConfirmJudgment"))
@@ -134,27 +243,70 @@ class AuthorityRevocationTest(unittest.TestCase):
                           operations=["ConfirmJudgment", "Delegate"],
                           scope=scope)
         rid_ = records.oid("Authority", root)
+        # N2-R7/R10: each delegation is issued by a canonical grant
+        # transaction in order — root first, then mid, then leaf
+        ledger.publish([("r", "Authority", root)])
+        rev1 = ledger.head()
         mid = records.mk("Authority", principal="mid",
                          operations=["ConfirmJudgment", "Delegate"],
-                         scope=scope, grantor="root", grant_cut=cut,
+                         scope=scope, grantor="root",
+                         grant_cut={**cut, "ledger_revision": rev1},
                          parent_grant=rid_)
         mid_id = records.oid("Authority", mid)
+        authority_tx.grant_tx(ledger, mid, rid_, "root")
+        rev2 = ledger.head()
         leaf = records.mk("Authority", principal="leaf",
                           operations=["ConfirmJudgment"], scope=scope,
-                          grantor="mid", grant_cut=cut, parent_grant=mid_id)
+                          grantor="mid",
+                          grant_cut={**cut, "ledger_revision": rev2},
+                          parent_grant=mid_id)
         leaf_id = records.oid("Authority", leaf)
-        ledger.publish([("r", "Authority", root), ("m", "Authority", mid),
-                        ("l", "Authority", leaf)])
+        authority_tx.grant_tx(ledger, leaf, mid_id, "mid")
         self.assertEqual(
             cli._authority_for(ledger, "leaf", "ConfirmJudgment"), leaf_id)
-        # revoke the MIDDLE grant: leaf must lose authority via the chain
-        ledger.publish([("rv", "AuthorityChange", records.mk(
-            "AuthorityChange", kind="Revoke", authority=mid_id,
-            judgment="j" * 64, recorder="root"))])
+        # revoke the MIDDLE grant: leaf must lose authority via the
+        # chain — canonical revoke tx under the root grant (N2-R10)
+        authority_tx.revoke_tx(ledger, mid_id, rid_, "root")
         self.assertIsNone(
             cli._authority_for(ledger, "leaf", "ConfirmJudgment"))
         self.assertIsNotNone(
             cli._authority_for(ledger, "root", "ConfirmJudgment"))
+
+
+class EnvProfileTest(unittest.TestCase):
+    """exec-argv-v1 + T2: the pinned environment id binds the resolved
+    criterion EXECUTABLE as an entity (realpath + content hash), and
+    criteria outside the bounded contract cannot be replayed."""
+
+    def test_profile_binds_exe_entity(self):
+        env = cli._local_env_inputs()
+        git = cli._which("git", env)
+        contract = cli._argv_contract("cat somefile", env)
+        self.assertIsNotNone(contract)
+        exe_real, cargs, ident = contract
+        self.assertEqual(cargs, ["somefile"])
+        profile = {
+            "schema": "gj-env-v4",
+            "contract": "exec-argv-v1",
+            "exe": ident,
+            "tools": {"git": cli._bin_identity(git)},
+            "env": env,
+        }
+        self.assertEqual(cli._local_env_profile(ident),
+                         "local:" + canon.value_hash(profile))
+        with open(exe_real, "rb") as f:
+            self.assertEqual(ident["hash"],
+                             canon.artifact_hash(f.read()))
+        # shell syntax and relative launchers are outside the contract
+        self.assertIsNone(cli._argv_contract("cat a | grep b", env))
+        self.assertIsNone(cli._argv_contract("./check.sh", env))
+        self.assertIsNone(cli._argv_contract("echo $HOME", env))
+        # a different binary under the same path must not collide
+        tampered = dict(profile)
+        tampered["exe"] = {"path": "/x/cat", "hash": "0" * 64}
+        self.assertNotEqual(
+            "local:" + canon.value_hash(tampered),
+            cli._local_env_profile(ident))
 
 
 class ConflictGroupingTest(unittest.TestCase):
@@ -194,7 +346,9 @@ class ConflictGroupingTest(unittest.TestCase):
             j = self._judgment(aid)
             jid = records.oid("Judgment", j)
             objs[jid] = ("Judgment", j)
-        groups = cli._confirmed_by_target(objs)
+        confirmed_ids = {oid for oid, (rt, _p) in objs.items()
+                         if rt == "Judgment"}
+        groups = cli._confirmed_by_target(objs, confirmed_ids)
         self.assertEqual(len(groups), 1)
         self.assertEqual(len(next(iter(groups.values()))), 2)
 
@@ -249,11 +403,13 @@ class EvidenceStandingTest(unittest.TestCase):
         objs[aid] = ("ChangeAnchor", anch)
         return aid
 
-    def _vr(self, criterion, runner="local-shell", env="e" * 64,
+    def _vr(self, criterion, runner="local-exec",
+            env="local:" + "e" * 64,
             commit="c" * 64, result="pass"):
         return records.mk(
             "VerificationRecord", commit=commit, runner=runner,
             environment=env, criterion=criterion, result=result,
+            replay_binding="commit-materialized",
             obligation={"requirement_version": "r", "template_key": "t",
                         "target": "x",
                         "scope": {"state": "Declared", "conditions": []}})
@@ -266,7 +422,8 @@ class EvidenceStandingTest(unittest.TestCase):
 
     def test_replayable_requires_bound_verification(self):
         h = self.ledger.put_artifact(b"output")
-        spec = {"runner": "local-shell", "environment": "e" * 64,
+        spec = {"runner": "local-exec", "contract": "exec-argv-v1",
+                "environment": "local:" + "e" * 64,
                 "criterion": h, "closure": [h]}
         objs0 = {}
         aid = self._anchor_chain(objs0)
@@ -335,6 +492,93 @@ class EvidenceStandingTest(unittest.TestCase):
         self.assertEqual(
             cli._evidence_standing(self.ledger, o3, eid), "Replayable")
 
+    def test_legacy_contract_stays_recorded_only(self):
+        """A capsule+VR pair agreeing on runner/environment/criterion/
+        commit but written BEFORE ReplaySpec.contract existed must stay
+        RecordedOnly — issuance and derivation share the supported
+        contract check, and old records remain readable."""
+        h = self.ledger.put_artifact(b"output")
+        spec = {"runner": "local-shell",
+                "environment": "local:" + "e" * 64,
+                "criterion": h, "closure": [h]}
+        objs0 = {}
+        aid = self._anchor_chain(objs0)
+        target = records.subject("change_anchor", anchor=aid)
+        cap = records.mk(
+            "EvidenceCapsule", target=target,
+            claim=records.claim("Observation", "t"),
+            scope=records.scope_declared_empty(), premises="m" * 64,
+            acquired_by="a", method="command", captured_at=1,
+            artifact=h, support_strength="Direct", replay_spec=spec)
+        eid = records.oid("EvidenceCapsule", cap)
+        objs = dict(objs0)
+        objs[eid] = ("EvidenceCapsule", cap)
+        vr = self._vr(criterion=h, runner="local-shell")
+        vrid = records.oid("VerificationRecord", vr)
+        objs[vrid] = ("VerificationRecord", vr)
+        evid, evp = self._vrec_event(eid, vrid)
+        objs[evid] = evp
+        self.assertEqual(
+            cli._evidence_standing(self.ledger, objs, eid),
+            "RecordedOnly")
+        # same pair WITH the contract field and current runner ->
+        # Replayable, proving the gate is the contract version itself
+        spec2 = dict(spec, runner="local-exec", contract="exec-argv-v1")
+        cap2 = records.mk(
+            "EvidenceCapsule", target=target,
+            claim=records.claim("Observation", "t"),
+            scope=records.scope_declared_empty(), premises="m" * 64,
+            acquired_by="a", method="command", captured_at=1,
+            artifact=h, support_strength="Direct", replay_spec=spec2)
+        eid2 = records.oid("EvidenceCapsule", cap2)
+        objs2 = dict(objs0)
+        objs2[eid2] = ("EvidenceCapsule", cap2)
+        vr2 = self._vr(criterion=h)
+        vrid2 = records.oid("VerificationRecord", vr2)
+        objs2[vrid2] = ("VerificationRecord", vr2)
+        ev2, evp2 = self._vrec_event(eid2, vrid2)
+        objs2[ev2] = evp2
+        self.assertEqual(
+            cli._evidence_standing(self.ledger, objs2, eid2),
+            "Replayable")
+
+    def test_legacy_unpinned_environment_stays_recorded_only(self):
+        """S2: a capsule/record pair agreeing on environment="local" (the
+        pre-profile value) cannot prove environment identity — it must
+        stay RecordedOnly even with every other binding satisfied."""
+        h = self.ledger.put_artifact(b"output")
+        spec = {"runner": "local-shell", "environment": "local",
+                "criterion": h, "closure": [h]}
+        objs0 = {}
+        aid = self._anchor_chain(objs0)
+        target = records.subject("change_anchor", anchor=aid)
+        cap = records.mk(
+            "EvidenceCapsule", target=target,
+            claim=records.claim("Observation", "t"),
+            scope=records.scope_declared_empty(), premises="m" * 64,
+            acquired_by="a", method="command", captured_at=1,
+            artifact=h, support_strength="Direct", replay_spec=spec)
+        eid = records.oid("EvidenceCapsule", cap)
+        objs = dict(objs0)
+        objs[eid] = ("EvidenceCapsule", cap)
+        vr = records.mk(
+            "VerificationRecord", commit="c" * 64,
+            runner="local-shell", environment="local", criterion=h,
+            result="pass", replay_binding="commit-materialized",
+            obligation={"requirement_version": "r", "template_key": "t",
+                        "target": "x",
+                        "scope": {"state": "Declared",
+                                  "conditions": []}})
+        # commit must equal the anchor's realized commit
+        snap = objs[objs[aid][1]["snapshot"]][1]
+        vr["commit"] = snap["commit"]
+        vrid = records.oid("VerificationRecord", vr)
+        objs[vrid] = ("VerificationRecord", vr)
+        evid, evp = self._vrec_event(eid, vrid)
+        objs[evid] = evp
+        self.assertEqual(
+            cli._evidence_standing(self.ledger, objs, eid), "RecordedOnly")
+
     def _attested_setup(self):
         """objs with ruleset + attestation + AttestationVerification +
         events wired for a fully valid Attested."""
@@ -349,21 +593,22 @@ class EvidenceStandingTest(unittest.TestCase):
         eid = records.oid("EvidenceCapsule", cap)
         rs = records.mk(
             "Ruleset", vocabulary_version="v", derivation_version="d",
-            providers=[], trusted_attestors=[records.mk(
-                "AttestorRule", principal="trusted",
-                allowed_guarantees="Provenance")],
+            providers=[],
+            trusted_attestors=[signkeys.attestor_rule()],
+            trusted_verifiers=[signkeys.verifier_rule()],
             reuse_rules=[])
         rid_ = records.oid("Ruleset", rs)
         with open(os.path.join(self.ledger.root, "config.json"), "w") as f:
             json.dump({"Ruleset": rid_}, f)
-        att = records.mk(
+        att = signkeys.sign_attestation(records.mk(
             "Attestation", attestor="trusted", artifact=h,
-            guarantee="Provenance", content=records.claim("Observation", "ok"),
-            captured_at=1)
+            guarantee="Provenance",
+            content=records.claim("Observation", "ok"),
+            captured_at=1))
         aid = records.oid("Attestation", att)
-        av = records.mk(
+        av = signkeys.sign_verification(records.mk(
             "AttestationVerification", attestation=aid, ruleset=rid_,
-            result="pass", observed_at=1)
+            result="pass", observed_at=1))
         avid = records.oid("AttestationVerification", av)
         ev1 = records.mk(
             "EvidenceEvent", evidence=eid, kind="AttestationAdded",
@@ -416,37 +661,43 @@ class EvidenceStandingTest(unittest.TestCase):
         cases = {
             # verification of a DIFFERENT attestation cannot attest this one
             "unrelated_attestation": (
-                records.mk("Attestation", attestor="trusted", artifact=h,
-                           guarantee="Provenance",
-                           content=records.claim("Observation", "other"),
-                           captured_at=1),
-                records.mk("AttestationVerification", attestation="f" * 64,
-                           ruleset=rid_, result="pass", observed_at=1)),
+                signkeys.sign_attestation(records.mk(
+                    "Attestation", attestor="trusted", artifact=h,
+                    guarantee="Provenance",
+                    content=records.claim("Observation", "other"),
+                    captured_at=1)),
+                signkeys.sign_verification(records.mk(
+                    "AttestationVerification", attestation="f" * 64,
+                    ruleset=rid_, result="pass", observed_at=1))),
             # failed authenticity check
             "fail_result": (
                 att,
-                records.mk("AttestationVerification", attestation=aid,
-                           ruleset=rid_, result="fail", observed_at=1)),
+                signkeys.sign_verification(records.mk(
+                    "AttestationVerification", attestation=aid,
+                    ruleset=rid_, result="fail", observed_at=1))),
             # missing VerificationRecorded link
             "no_event": (None, None),
             # artifact mismatch
             "wrong_artifact": (
-                records.mk("Attestation", attestor="trusted",
-                           artifact="0" * 64, guarantee="Provenance",
-                           content=records.claim("Observation", "ok"),
-                           captured_at=1), None),
+                signkeys.sign_attestation(records.mk(
+                    "Attestation", attestor="trusted",
+                    artifact="0" * 64, guarantee="Provenance",
+                    content=records.claim("Observation", "ok"),
+                    captured_at=1)), None),
             # untrusted attestor
             "untrusted": (
-                records.mk("Attestation", attestor="mallory", artifact=h,
-                           guarantee="Provenance",
-                           content=records.claim("Observation", "ok"),
-                           captured_at=1), None),
+                signkeys.sign_attestation(records.mk(
+                    "Attestation", attestor="mallory", artifact=h,
+                    guarantee="Provenance",
+                    content=records.claim("Observation", "ok"),
+                    captured_at=1)), None),
             # guarantee not allowed by the rule
             "bad_guarantee": (
-                records.mk("Attestation", attestor="trusted", artifact=h,
-                           guarantee="VerificationResult",
-                           content=records.claim("Observation", "ok"),
-                           captured_at=1), None),
+                signkeys.sign_attestation(records.mk(
+                    "Attestation", attestor="trusted", artifact=h,
+                    guarantee="VerificationResult",
+                    content=records.claim("Observation", "ok"),
+                    captured_at=1)), None),
         }
         for name, (ap, avp) in cases.items():
             with self.subTest(gate=name):

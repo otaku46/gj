@@ -3,7 +3,11 @@ require = ["mod.model", "mod.ledger"]
 [schema.RealizationSnapshot]
 kind = "node"
 role = "entity"
-fields = { change = "ChangeId", operation = "JjOperationId", commit = "CommitId", tree = "TreeHash", captured_by = "PrincipalId", captured_at = "timestamp" }
+# tree_scheme records which identity produced `tree` ("git" tree id or
+# "fallback" digest). Optional: legacy snapshots omit it and are read
+# by value equality only — equal trees corroborate, differing trees
+# stay Unavailable rather than a confirmed mismatch.
+fields = { change = "ChangeId", operation = "JjOperationId", commit = "CommitId", tree = "TreeHash", tree_scheme = "string?", captured_by = "PrincipalId", captured_at = "timestamp" }
 
 [schema.ChangeAnchor]
 kind = "node"
@@ -28,7 +32,7 @@ fields = { source = "AnchorId", destination = "AnchorId", source_part = "string?
 [schema.RewriteRecord]
 kind = "node"
 role = "event"
-fields = { kind = "Amend|Rebase|Split|Squash|Undo", before = "JjOperationId", after = "JjOperationId", sources = "AnchorId[]", destinations = "AnchorId[]", mappings = "RewriteMapping[]", provenance = "ObjectId" }
+fields = { kind = "Amend|Rebase|Split|Squash|Undo", before = "JjOperationId", after = "JjOperationId", sources = "AnchorId[]", destinations = "AnchorId[]", mappings = "RewriteMapping[]", provenance = "ObjectId", restore_source = "AnchorId?", origin_change = "string?" }
 
 [schema.CodeConflictSide]
 kind = "node"
@@ -58,7 +62,7 @@ fields = { operation = "JjOperationId", snapshots = "RealizationSnapshot[]", anc
 [schema.RealizationTrace]
 kind = "node"
 role = "report"
-fields = { direct = "RealizationLink[]", inherited = "RealizationLink[]", rewrites = "RewriteRecord[]", resolutions = "CodeResolution[]", missing = "Diagnostic[]" }
+fields = { direct = "RealizationLink[]", inherited = "RealizationLink[]", rewrites = "RewriteRecord[]", origin_splits = "RewriteRecord[]", resolutions = "CodeResolution[]", missing = "Diagnostic[]" }
 
 [func.observe_jj]
 intent = "jj operation に固定された版、書き換え、コード衝突を観測する"
@@ -70,7 +74,7 @@ design_notes = "CA-1–4。working copy のスナップショットを作らな�
 intent = "現在のコード版から直接の判断と書き換え経由の来歴をたどる"
 input = ["schema.CutRef", "schema.SubjectRef", "schema.LedgerView"]
 output = ["schema.RealizationTrace"]
-design_notes = "amend/rebase は一意な ChangeId 対応、split は確認済みの分割元と対応箇所、squash は確認済みの各統合元をたどる。undo は復元された版から調べ、台帳上の判断を撤回しない。リンク撤回は切断面に従う。引き継いだ由来に検証済みの状態を移さない。コード衝突の解消判断と判断間の衝突を区別する。"
+design_notes = "amend/rebase は一意な ChangeId 対応、split は確認済みの分割元と対応箇所、squash は確認済みの各統合元をたどる。undo は復元された版から調べ、台帳上の判断を撤回しない。リンク撤回は切断面に従う。引き継いだ由来に検証済みの状態を移さない。コード衝突の解消判断と判断間の衝突を区別する。 分割で新しい change id を得た側（子）は、観測時に jj の op 前後状態（その op で解決し親 op では解決しないこと、op 説明が split であること、分割元 commit の change）から分割由来を確認し、kind=Split・destinations に子アンカー・origin_change に分割元 change を持つ RewriteRecord（mappings 空）として記録する。同じ operation を観測した無関係な change にはこの記録は付かない。照会側は、この change のアンカーを destinations に持つ検証済み Split レコードを origin_splits として報告し、missing に split-correspondence-unknown を出す — 分割元は確認できるが子への箇所対応は不明であることを明示する。対応が解決済みかは、同じ origin_change のアンカーを source としこの change のアンカーを destination とする有効な RewriteMapping（端点・op 座標の検証済み、part 指定を含む）を持つ検証済みレコードの有無で判定し、明示的な gj rewrite で結ばれた場合は origin_splits にも診断にも現れない。"
 
 [mod.jj]
 purpose = "jj の操作と不変な判断の来歴を接続する"

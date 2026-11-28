@@ -159,7 +159,12 @@ fields = { key = "string", value_kind = "Bool|Int|Text|Object|Inventory", provid
 [schema.AttestorRule]
 kind = "node"
 role = "entity"
-fields = { principal = "PrincipalId", allowed_guarantees = "Provenance|VerificationResult|Both" }
+fields = { principal = "PrincipalId", allowed_guarantees = "Provenance|VerificationResult|Both", public_key = "string?" }
+
+[schema.VerifierRule]
+kind = "node"
+role = "entity"
+fields = { principal = "PrincipalId", public_key = "string?" }
 
 [schema.EvidenceReuseRule]
 kind = "node"
@@ -169,7 +174,7 @@ fields = { criterion = "ObjectId", allows_code_change = "bool", allows_environme
 [schema.Ruleset]
 kind = "node"
 role = "config"
-fields = { vocabulary_version = "string", derivation_version = "string", providers = "ProviderRule[]", trusted_attestors = "AttestorRule[]", reuse_rules = "EvidenceReuseRule[]", revision_authority = "AuthorityRef?" }
+fields = { vocabulary_version = "string", derivation_version = "string", providers = "ProviderRule[]", trusted_attestors = "AttestorRule[]", trusted_verifiers = "VerifierRule[]", reuse_rules = "EvidenceReuseRule[]", revision_authority = "AuthorityRef?" }
 
 [schema.AuthorityOperation]
 kind = "value"
@@ -197,5 +202,5 @@ fields = { code = "string", detail = "string", related = "ObjectId[]" }
 
 [mod.model]
 purpose = "定義域、型付き同一性、切断面、観測スナップショットを共有する"
-schemas = ["schema.ObjectId", "schema.LedgerRevisionId", "schema.ContextSnapshotId", "schema.RulesetId", "schema.JjOperationId", "schema.ChangeId", "schema.CommitId", "schema.TreeHash", "schema.AttemptId", "schema.ProposalId", "schema.JudgmentId", "schema.ConflictId", "schema.CodeConflictId", "schema.AuthorityId", "schema.EvidenceId", "schema.RequirementId", "schema.AnchorId", "schema.ArtifactHash", "schema.PrincipalId", "schema.RealizationSnapshotId", "schema.RealizationLinkId", "schema.PremiseManifestId", "schema.CutRef", "schema.SubjectRef", "schema.Scalar", "schema.Condition", "schema.InventoryKey", "schema.InventoryBinding", "schema.Scope", "schema.Premise", "schema.PremiseManifest", "schema.Observation", "schema.InventoryObservation", "schema.EvidenceObservation", "schema.ContextSnapshot", "schema.ProviderRule", "schema.AttestorRule", "schema.EvidenceReuseRule", "schema.Ruleset", "schema.AuthorityOperation", "schema.AuthorityRef", "schema.Claim", "schema.Reason", "schema.Diagnostic"]
+schemas = ["schema.ObjectId", "schema.LedgerRevisionId", "schema.ContextSnapshotId", "schema.RulesetId", "schema.JjOperationId", "schema.ChangeId", "schema.CommitId", "schema.TreeHash", "schema.AttemptId", "schema.ProposalId", "schema.JudgmentId", "schema.ConflictId", "schema.CodeConflictId", "schema.AuthorityId", "schema.EvidenceId", "schema.RequirementId", "schema.AnchorId", "schema.ArtifactHash", "schema.PrincipalId", "schema.RealizationSnapshotId", "schema.RealizationLinkId", "schema.PremiseManifestId", "schema.CutRef", "schema.SubjectRef", "schema.Scalar", "schema.Condition", "schema.InventoryKey", "schema.InventoryBinding", "schema.Scope", "schema.Premise", "schema.PremiseManifest", "schema.Observation", "schema.InventoryObservation", "schema.EvidenceObservation", "schema.ContextSnapshot", "schema.ProviderRule", "schema.AttestorRule", "schema.VerifierRule", "schema.EvidenceReuseRule", "schema.Ruleset", "schema.AuthorityOperation", "schema.AuthorityRef", "schema.Claim", "schema.Reason", "schema.Diagnostic"]
 funcs = []

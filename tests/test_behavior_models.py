@@ -20,9 +20,13 @@ import tempfile
 import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from gj import cli, records
 from gj.store import KeyConflict, Ledger, StaleParent
+
+import signkeys
+import authority_tx
 
 
 def _scope():
@@ -43,8 +47,12 @@ def _authority(principal, ops, grantor=None, parent=None):
 
 
 def _defeat(src, dst, guarded=False):
-    guard = {"state": "Declared",
-             "conditions": ([{"field": "x"}] if guarded else [])}
+    if guarded == "kv":
+        conds = [{"key": "k",
+                  "equals": {"kind": "Text", "text_value": "v"}}]
+    else:
+        conds = ([{"field": "x"}] if guarded else [])
+    guard = {"state": "Declared", "conditions": conds}
     conf = {"guard": guard, "recorder": "t", "authority": "a" * 64,
             "evaluation_cut": _cut(), "evidence": []}
     return records.mk("Defeats", **{"from": src, "to": dst,
@@ -128,25 +136,40 @@ class AuthorityRevocationModelTest(unittest.TestCase):
         self.ledger = Ledger.create(tempfile.mkdtemp())
         root = _authority("root", ["ConfirmJudgment", "Delegate"])
         root_id = records.oid("Authority", root)
+        # N2-R10: the root grant is not revocable through the normal
+        # path, so the revocable ancestor sits one level down. Each
+        # delegation is issued by a canonical grant transaction in
+        # order — grant_cut.ledger_revision must name the parent
+        # revision (N2-R7).
+        self.ledger.publish([("r", "Authority", root)])
+        rev_root = self.ledger.head()
+        mid = _authority("mid", ["ConfirmJudgment", "Delegate"],
+                         grantor="root", parent=root_id)
+        mid["grant_cut"] = {**_cut(), "ledger_revision": rev_root}
+        mid_id = records.oid("Authority", mid)
+        authority_tx.grant_tx(self.ledger, mid, root_id, "root")
+        rev_mid = self.ledger.head()
         child = _authority("child", ["ConfirmJudgment"],
-                           grantor="root", parent=root_id)
+                           grantor="mid", parent=mid_id)
+        child["grant_cut"] = {**_cut(), "ledger_revision": rev_mid}
         child_id = records.oid("Authority", child)
+        authority_tx.grant_tx(self.ledger, child, mid_id, "mid")
         self.child_id = child_id
-        # prepare + commit_early: publish grants, child holds authority
-        self.rev_early = self.ledger.publish([
-            ("r", "Authority", root), ("c", "Authority", child)])[0]
+        self.mid_id = mid_id
+        self.root_id = root_id
+        # prepare + commit_early: grants published in order, child
+        # holds authority at this cut
+        self.rev_early = self.ledger.head()
         self.assertEqual(
             cli._authority_for(self.ledger, "child",
                                "ConfirmJudgment", rid=self.rev_early),
             child_id)
 
     def _revoke(self, target, recorder="root"):
-        return self.ledger.publish([("rv", "AuthorityChange",
-                                     records.mk(
-                                         "AuthorityChange", kind="Revoke",
-                                         authority=target,
-                                         judgment="j" * 64,
-                                         recorder=recorder))])[0]
+        # N2-R10: only the canonical revoke transaction counts — the
+        # granter is the root authority held by `recorder`
+        return authority_tx.revoke_tx(
+            self.ledger, target, self.root_id, recorder)
 
     def test_late_attempt_denied_after_own_revocation(self):
         self._revoke(self.child_id)
@@ -162,10 +185,9 @@ class AuthorityRevocationModelTest(unittest.TestCase):
             self.child_id)
 
     def test_ancestor_revocation_denies_descendant(self):
-        objs = self.ledger.visible_objects(self.rev_early)
-        root_id = next(oid for oid, (rt, p) in objs.items()
-                       if rt == "Authority" and p.get("principal") == "root")
-        self._revoke(root_id)  # revoke_ancestor
+        # revoke the MIDDLE grant: the child loses authority via the
+        # parent_grant chain (the root itself is not revocable)
+        self._revoke(self.mid_id)  # revoke_ancestor
         rev_late = self.ledger.head()
         self.assertIsNone(
             cli._authority_for(self.ledger, "child",
@@ -181,8 +203,8 @@ class GroundedCutModelTest(unittest.TestCase):
     """behavior/grounded_cut.behavior.toml — the attack fragment
     (replace=false). Model vars ab/ba are Defeats edges a->b / b->a;
     vars a/b are in-extension membership. The model's replace/inside
-    vars model scoped supersedes, which has no Python counterpart yet —
-    those cases are documented in test_scoped_supersedes_unimplemented.
+    vars model scoped supersedes, covered by
+    test_scoped_supersedes_evaluation.
     """
 
     def _ext(self, edges):
@@ -237,12 +259,57 @@ class GroundedCutModelTest(unittest.TestCase):
         self.assertEqual(ext["A"], "in")
         self.assertEqual(ext["B"], "in")
 
-    def test_scoped_supersedes_unimplemented(self):
-        """Model vars replace/inside have no Python counterpart: Judgment
-        .supersedes is recorded but scope-conditioned replacement (narrow
-        scope leaves the old judgment outside the range, MVP-5) is not
-        evaluated. Documented gap — enable when implemented."""
-        self.skipTest("scoped supersedes (replace/inside) not implemented")
+    def _ext_obs(self, edges, observations):
+        objs = {}
+        for i, (s, d, guarded) in enumerate(edges):
+            p = _defeat(s, d, guarded)
+            objs[records.oid("Defeats", p)] = ("Defeats", p)
+        return cli._grounded_extension(objs, {"A", "B", "C"},
+                                       observations=observations)
+
+    def test_guarded_edge_fires_when_condition_observed(self):
+        # guard {key:k, equals:v} + observation k=v -> the edge attacks
+        obs = [{"key": "k", "value": "v"}]
+        ext = self._ext_obs([("A", "B", "kv")], obs)
+        self.assertEqual(ext["A"], "in")
+        self.assertEqual(ext["B"], "out")
+
+    def test_guarded_edge_outside_when_value_differs(self):
+        obs = [{"key": "k", "value": "other"}]
+        ext = self._ext_obs([("A", "B", "kv")], obs)
+        self.assertEqual(ext["A"], "in")
+        self.assertEqual(ext["B"], "in")
+
+    def test_guarded_edge_unknown_when_attribute_missing(self):
+        # unobserved attribute -> guard Unknown -> conservatively no attack
+        ext = self._ext_obs([("A", "B", "kv")], [])
+        self.assertEqual(ext["A"], "in")
+        self.assertEqual(ext["B"], "in")
+
+    def test_scoped_supersedes_evaluation(self):
+        """SC-1/PL-1: scope-conditioned replacement is evaluated at the
+        query cut — Match excludes the predecessor, Outside keeps it,
+        missing attributes yield Unknown (e2e coverage lives in
+        rust/parity_check.py scenario_scoped_supersedes)."""
+        obs = [{"key": "k", "value": "v"}]
+        empty = records.scope_declared_empty()
+        self.assertEqual(cli._eval_scope(empty, []), "Match")
+        self.assertEqual(cli._eval_scope(records.scope_unknown(), obs),
+                         "Unknown")
+        narrow = {"state": "Declared",
+                  "conditions": [{"key": "k",
+                                  "equals": {"kind": "Text",
+                                             "text_value": "v"}}]}
+        self.assertEqual(cli._eval_scope(narrow, obs), "Match")
+        wider = dict(narrow, conditions=[
+            {"key": "k", "equals": {"kind": "Text", "text_value": "w"}}])
+        self.assertEqual(cli._eval_scope(wider, obs), "Outside")
+        missing = dict(narrow, conditions=[
+            {"key": "absent", "equals": {"kind": "Text",
+                                         "text_value": "v"}}])
+        self.assertEqual(cli._eval_scope(missing, obs), "Unknown")
+        unreadable = [{"key": "k", "unknown_reason": "gone"}]
+        self.assertEqual(cli._eval_scope(narrow, unreadable), "Unknown")
 
 
 class EvidenceDecisionTableTest(unittest.TestCase):
@@ -273,34 +340,40 @@ class EvidenceDecisionTableTest(unittest.TestCase):
             artifact=artifact or self.h, support_strength="Direct",
             replay_spec=spec, verification_result=vrid)
 
-    def _vr(self, result="pass", criterion=None, env="e" * 64,
-            runner="local-shell", commit="c" * 64, target=None):
+    def _vr(self, result="pass", criterion=None, env="local:" + "e" * 64,
+            runner="local-exec", commit="c" * 64, target=None):
         return records.mk(
             "VerificationRecord", commit=commit, runner=runner,
             environment=env, criterion=criterion or self.h, result=result,
+            replay_binding="commit-materialized",
             obligation={"requirement_version": "r", "template_key": "t",
                         "target": target if target is not None
                         else self.target,
                         "scope": {"state": "Declared", "conditions": []}})
 
-    def _spec(self, env="e" * 64, closure=None, criterion=None,
-              runner="local-shell"):
-        return {"runner": runner, "environment": env,
+    def _spec(self, env="local:" + "e" * 64, closure=None, criterion=None,
+              runner="local-exec"):
+        return {"runner": runner, "contract": "exec-argv-v1",
+                "environment": env,
                 "criterion": criterion or self.h,
                 "closure": closure if closure is not None else [self.h]}
 
     def _attestation(self, artifact=None, attestor="trusted",
-                     guarantee="Provenance"):
-        return records.mk(
+                     guarantee="Provenance", signed=True):
+        att = records.mk(
             "Attestation", attestor=attestor,
             artifact=artifact or self.h, guarantee=guarantee,
             content=records.claim("Observation", "ok"),
             captured_at=1)
+        # EV-1: only statements signed under the attestor's registered
+        # key can reach Attested; unsigned variants stay claim-only.
+        return signkeys.sign_attestation(att) if signed else att
 
-    def _av(self, attestation, ruleset, result="pass"):
-        return records.mk(
+    def _av(self, attestation, ruleset, result="pass", signed=True):
+        av = records.mk(
             "AttestationVerification", attestation=attestation,
             ruleset=ruleset, result=result, observed_at=1)
+        return signkeys.sign_verification(av) if signed else av
 
     def _event(self, eid, kind="AttestationAdded", attestation=None,
                resource=None, verification=None):
@@ -312,12 +385,13 @@ class EvidenceDecisionTableTest(unittest.TestCase):
     def _add_event(self, objs, ev):
         objs[records.oid("EvidenceEvent", ev)] = ("EvidenceEvent", ev)
 
-    def _ruleset(self, attestors=None):
+    def _ruleset(self, attestors=None, verifiers=None):
         rs = records.mk(
             "Ruleset", vocabulary_version="v", derivation_version="d",
             providers=[], trusted_attestors=attestors if attestors is not None
-            else [records.mk("AttestorRule", principal="trusted",
-                             allowed_guarantees="Provenance")],
+            else [signkeys.attestor_rule()],
+            trusted_verifiers=verifiers if verifiers is not None
+            else [signkeys.verifier_rule()],
             reuse_rules=[])
         rid = records.oid("Ruleset", rs)
         with open(os.path.join(self.ledger.root, "config.json"), "w") as f:
@@ -481,6 +555,19 @@ class EvidenceDecisionTableTest(unittest.TestCase):
                          verification=vrid)
         self._add_event(objs, ev)
         self.assertEqual(self._standing(objs, eid), "RecordedOnly")
+        # legacy spec without the contract field -> RecordedOnly even
+        # with a fully matching VerificationRecord
+        spec_leg = self._spec()
+        del spec_leg["contract"]
+        cap, extra = self._replay_chain(spec_leg)
+        vr = self._vr()
+        vrid = records.oid("VerificationRecord", vr)
+        objs, eid = self._base_objs(cap, extra)
+        objs[vrid] = ("VerificationRecord", vr)
+        ev = self._event(eid, kind="VerificationRecorded",
+                         verification=vrid)
+        self._add_event(objs, ev)
+        self.assertEqual(self._standing(objs, eid), "RecordedOnly")
 
     # -- Attested row ----------------------------------------------------
 
@@ -531,7 +618,9 @@ class EvidenceDecisionTableTest(unittest.TestCase):
                     "content": records.claim("Observation", "ok"),
                     "captured_at": 1}
             base.update(kw)
-            return records.mk("Attestation", **base)
+            # signed so each variant reaches its intended gate instead of
+            # stopping at the EV-1 signature check
+            return signkeys.sign_attestation(records.mk("Attestation", **base))
 
         def swap_att(bad_att):
             o = dict(objs)
@@ -575,15 +664,11 @@ class EvidenceDecisionTableTest(unittest.TestCase):
 
     def test_ruleset_missing_blocks_attested(self):
         objs, eid, *_ = self._attested_setup()
-        # remove the Ruleset pointer -> no trusted attestors -> RecordedOnly
-        cfg = os.path.join(self.ledger.root, "config.json")
-        os.remove(cfg)
+        # no Ruleset visible -> no trusted attestors -> RecordedOnly
+        # (_ruleset_of resolves the newest Ruleset in the visible set;
+        # the config pointer is only a fallback for old ledgers)
+        objs = {k: v for k, v in objs.items() if v[0] != "Ruleset"}
         self.assertEqual(self._standing(objs, eid), "RecordedOnly")
-
-
-
-if __name__ == "__main__":
-    unittest.main()
 
 
 class DialecticSelectionTest(unittest.TestCase):
@@ -622,7 +707,7 @@ class DialecticSelectionTest(unittest.TestCase):
     def _conflict(self, parts, kind="LogicalContradiction"):
         p = records.mk(
             "Conflict", participants=sorted(parts), kind=kind,
-            overlap=records.claim("Observation", "overlap"),
+            overlap=records.scope_declared_empty(),
             detected_at=1, detector="a", detection_premises="m" * 64,
             evidence=[])
         return records.oid("Conflict", p), ("Conflict", p)
@@ -739,3 +824,65 @@ class DialecticSelectionTest(unittest.TestCase):
         excluded, states = cli._conflict_selection(objs, confirmed, ext)
         self.assertEqual(states[cid]["state"], "acknowledged")
         self.assertEqual(excluded, set())
+
+
+class ExpectedResultStatusTest(unittest.TestCase):
+    """VO-1/R2: expected_result free text is only honoured on exact
+    whole-value or alias matches; machine-readable expected_outcome is
+    compared against the canonical result class; anything else is
+    'unevaluable' and must surface as a diagnostic, never a silent pass."""
+
+    def _tpl(self, **kw):
+        base = {"expected_result": "", "expected_outcome": None}
+        base.update(kw)
+        return base
+
+    def _vr(self, result="pass"):
+        return {"result": result}
+
+    def test_machine_readable_outcome(self):
+        self.assertEqual(
+            cli._expected_result_status(
+                self._tpl(expected_outcome="Success"), self._vr()),
+            "ok")
+        self.assertEqual(
+            cli._expected_result_status(
+                self._tpl(expected_outcome="Success"),
+                self._vr("fail")),
+            "mismatch")
+        self.assertEqual(
+            cli._expected_result_status(
+                self._tpl(expected_outcome="Failure"),
+                self._vr("fail")),
+            "ok")
+        self.assertEqual(
+            cli._expected_result_status(
+                self._tpl(expected_outcome="bogus"), self._vr()),
+            "unevaluable")
+
+    def test_legacy_free_text_strict(self):
+        # exact whole-value match against the recorded result
+        self.assertEqual(
+            cli._expected_result_status(
+                self._tpl(expected_result="pass"), self._vr()),
+            "ok")
+        # whole-value success alias
+        self.assertEqual(
+            cli._expected_result_status(
+                self._tpl(expected_result="Succeeded."), self._vr()),
+            "ok")
+        # substring tricks are NOT honoured: "must not pass" contains
+        # "pass" but is not an exact/alias match -> unevaluable
+        for text in ("must not pass", "no token emitted",
+                     "smoke passes", "exit code should be zero"):
+            self.assertEqual(
+                cli._expected_result_status(
+                    self._tpl(expected_result=text), self._vr()),
+                "unevaluable", text)
+        # empty expectation imposes no constraint
+        self.assertEqual(
+            cli._expected_result_status(self._tpl(), self._vr()), "ok")
+
+
+if __name__ == "__main__":
+    unittest.main()

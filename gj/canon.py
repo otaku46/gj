@@ -109,6 +109,11 @@ def artifact_hash(data: bytes):
     return blake3.blake3(data).hexdigest()
 
 
+def value_hash(v):
+    """Content id of an arbitrary canonical value (env profiles etc.)."""
+    return blake3.blake3(encode(canonicalize(v))).hexdigest()
+
+
 def now_ms():
     import time
 

@@ -24,7 +24,7 @@ fields = { event_id = "string", decision = "JudgmentId?", publication = "WriteRe
 intent = "gj decide の軽量入力を検証し公開要求を組み立てる"
 input = ["schema.DecideRequest", "schema.LedgerView"]
 output = ["schema.WriteCommand"]
-design_notes = "WF-1–3。対象・結論・短い理由を必須とする。既存のレビューから一回呼び出し、同じ統合のN案を一つの Integrate に束ねる。CutRef と確認できる作業起点・証拠を補う。省略した Scope・前提は Unknown、証拠は未取得、Acceptance は暫定・初期・通常とする。承認なしは候補、承認ありは入力と権限を照合する。"
+design_notes = "WF-1–3。対象・結論・短い理由を必須とする。既存のレビューから一回呼び出し、同じ統合のN案を一つの Integrate に束ねる。CutRef と確認できる作業起点・証拠を補う。省略した Scope・前提は Unknown、証拠は未取得、Acceptance は暫定・初期・通常とする。承認なしは候補、承認ありは入力と権限を照合する。 compared の各項目は label/summary/proposer/outcome/reason/milestone に加えて proposal に既存の ProposalId（または一意 prefix）を指定でき、その場合は統合時に新しい Proposal を作らず指定案をそのまま Disposition に使う。提案者・開始 cut・Attempt・証拠への参照は元の Proposal が保持し、統合後も why から辿れる。proposal 指定時は summary/proposer の入力値は使われない。"
 
 [func.record_decision]
 intent = "判断候補または権限確認済みの判断を公開する"
@@ -39,7 +39,7 @@ output = ["schema.WriteResult"]
 design_notes = "作業起点は保持し、独立追記では公開時の親を台帳が選ぶ。検証・コード参照の取得を並列化する。案や成果は安定した ID でリンクする。"
 
 [mod.workflow]
-boundary = { cli = ["gj decide"] }
+boundary = { cli = ["gj decide", "gj attempt"] }
 purpose = "レビュー操作と並列作業を型付き判断の記録に変換する"
 schemas = ["schema.Approval", "schema.DecideRequest", "schema.RecordAttemptRequest", "schema.DecideResult"]
 funcs = ["func.prepare_decision", "func.record_decision", "func.record_attempt"]

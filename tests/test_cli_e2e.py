@@ -171,6 +171,7 @@ class PremiseDriftDialecticTest(CliE2EBase):
         # manifest; A/B/R keep the init (empty) manifest -> Fresh
         with open(os.path.join(self.tmp, "prem_d.txt"), "w") as f:
             f.write("v1")
+        self._run(["jj", "st"], check=True)
         self.gj("premise", "prem_d.txt")
         d = self.decide_confirm("prefer B actually", "claim-D", "Reject")
         self.defeats(d, r)
@@ -200,6 +201,7 @@ class PremiseDriftDialecticTest(CliE2EBase):
         a, b, cid, r, d = self._setup()
         with open(os.path.join(self.tmp, "prem_d.txt"), "w") as f:
             f.write("v2-drifted")
+        self._run(["jj", "st"], check=True)
         self._assert_drifted_restores_resolution(a, b, cid, d)
 
     def test_unavailable_attacker_premise_is_unknown(self):
@@ -209,6 +211,7 @@ class PremiseDriftDialecticTest(CliE2EBase):
         # change the outcome
         a, b, cid, r, d = self._setup()
         os.remove(os.path.join(self.tmp, "prem_d.txt"))
+        self._run(["jj", "st"], check=True)
         why = self.why()
         self.assertEqual(why["decision"]["state"], "Unknown")
         cst = self.conflict_state(why, cid)
@@ -230,6 +233,7 @@ class DetectionPremiseTest(CliE2EBase):
         # binds it; A/B keep the init manifest -> Fresh
         with open(os.path.join(self.tmp, "det.txt"), "w") as f:
             f.write("v1")
+        self._run(["jj", "st"], check=True)
         self.gj("premise", "det.txt")
         cid = self.conflict(a, b)
         return a, b, cid
@@ -238,6 +242,7 @@ class DetectionPremiseTest(CliE2EBase):
         a, b, cid = self._setup()
         with open(os.path.join(self.tmp, "det.txt"), "w") as f:
             f.write("v2-drifted")
+        self._run(["jj", "st"], check=True)
         why = self.why()
         cst = self.conflict_state(why, cid)
         self.assertEqual(cst["state"], "stale")
@@ -258,6 +263,7 @@ class DetectionPremiseTest(CliE2EBase):
         # the detection premise becomes unobservable -> conflict unknown;
         # the current response drops the resolution and the exclusion
         os.remove(os.path.join(self.tmp, "det.txt"))
+        self._run(["jj", "st"], check=True)
         why = self.why()
         cst = self.conflict_state(why, cid)
         self.assertEqual(cst["state"], "unknown")

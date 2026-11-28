@@ -132,6 +132,38 @@ impl Ledger {
     Ok(seen)
     }
 
+    /// (revision_id, record-id set) pairs of every Revision from
+    /// genesis up to `rid`, oldest first — parity with cli.py
+    /// `_revision_chain`: the ledger-side publish ancestry a
+    /// fixed-cut query can still consult (records only, no jj).
+    pub fn revision_chain(
+        &self,
+        rid: &str,
+    ) -> Result<Vec<(String, Vec<String>)>, LedgerError> {
+        let mut revs = Vec::new();
+        let mut cur = Some(rid.to_string());
+        while let Some(cid) = cur {
+            let (rtype, payload) = self.get_object(&cid)?;
+            if rtype != "Revision" {
+                break;
+            }
+            let recs: Vec<String> = payload
+                .get("records")
+                .and_then(Value::as_array)
+                .map(|a| {
+                    a.iter()
+                        .filter_map(|r| r.as_str().map(str::to_string))
+                        .collect()
+                })
+                .unwrap_or_default();
+            let parent = payload.get("parent").and_then(Value::as_str).map(str::to_string);
+            revs.push((cid, recs));
+            cur = parent;
+        }
+        revs.reverse();
+        Ok(revs)
+    }
+
     /// visible_objects(rid or head): oid -> (record_type, payload).
     /// Insertion order follows revision_records order; duplicates collapse
     /// to the last write like the Python dict. Payloads are read from
@@ -158,9 +190,13 @@ impl Ledger {
         Ok(out)
     }
 
-    /// ledger.get_artifact: existence check under .gj/artifacts/<hash>.
+    /// ledger.get_artifact_verified + existence: content-hash verified
+    /// availability under .gj/artifacts/<hash>. A corrupted artifact is
+    /// NOT available.
     pub fn artifact_available(&self, hash: &str) -> bool {
-        self.root.join("artifacts").join(hash).is_file()
+        self.get_artifact_verified(hash)
+            .map(|o| o.is_some())
+            .unwrap_or(false)
     }
 
     /// _latest_of: .gj/config.json holds the latest published id per type.
@@ -370,6 +406,30 @@ impl Ledger {
         fs::read(self.root.join("artifacts").join(h)).ok()
     }
 
+    /// store.get_artifact_verified: read once and verify the content
+    /// hash. Ok(Some(bytes)) / Ok(None) when absent; Err on a malformed
+    /// id or content that does not hash to its own name.
+    pub fn get_artifact_verified(
+        &self,
+        h: &str,
+    ) -> Result<Option<Vec<u8>>, LedgerError> {
+        let hex = |b: u8| b.is_ascii_digit() || (b'a'..=b'f').contains(&b);
+        if h.len() != 64 || !h.bytes().all(hex) {
+            return Err(LedgerError(format!("malformed artifact id {h:?}")));
+        }
+        let data = match self.get_artifact(h) {
+            Some(d) => d,
+            None => return Ok(None),
+        };
+        if crate::canon::artifact_hash(&data) != h {
+            return Err(LedgerError(format!(
+                "artifact {} content does not match its hash",
+                &h[..12]
+            )));
+        }
+        Ok(Some(data))
+    }
+
     fn set_head(&self, rid: &str) -> Result<(), LedgerError> {
         atomic_write(&self.root.join("HEAD"), format!("{rid}\n").as_bytes())
     }
@@ -456,6 +516,7 @@ impl Ledger {
         event_id: &str,
         input_digest: &str,
         result_ids: &[String],
+        proposal_labels: Option<&[String]>,
     ) -> Result<PublishOutcome, LedgerError> {
         let lock_path = self.root.join("LOCK");
         let lock = fs::OpenOptions::new()
@@ -496,20 +557,75 @@ impl Ledger {
                     }
                 }
             }
-            let receipt = crate::records::mk_map(
-                "IngestReceipt",
-                &[
-                    ("source", Value::String(source.to_string())),
-                    ("event_id", Value::String(event_id.to_string())),
-                    ("input_digest", Value::String(input_digest.to_string())),
-                    ("result_ids", Value::Array(result_ids.iter().map(|r| Value::String(r.clone())).collect())),
-                ],
-            )
-            .map_err(LedgerError)?;
+            let mut receipt_fields = vec![
+                ("source", Value::String(source.to_string())),
+                ("event_id", Value::String(event_id.to_string())),
+                ("input_digest", Value::String(input_digest.to_string())),
+                ("result_ids", Value::Array(result_ids.iter().map(|r| Value::String(r.clone())).collect())),
+            ];
+            if let Some(labels) = proposal_labels {
+                receipt_fields.push((
+                    "proposal_labels",
+                    Value::Array(labels.iter().map(|l| Value::String(l.clone())).collect()),
+                ));
+            }
+            let receipt = crate::records::mk_map("IngestReceipt", &receipt_fields)
+                .map_err(LedgerError)?;
             let mut full: Vec<TxItem> = tx.to_vec();
             full.push((Some("receipt".to_string()), "IngestReceipt".to_string(), receipt));
             let (rid, labels) = self.publish_locked(&full, expected_parent)?;
             Ok(PublishOutcome::Published { rid, labels })
+        })();
+        let _ = lock.unlock();
+        result
+    }
+
+    /// Guarded publish (parity with store.publish_guarded): `decide`
+    /// inspects the fresh head's visible objects INSIDE the flock and
+    /// either skips or supplies the tx to publish — the
+    /// check-and-publish is atomic against concurrent writers, so two
+    /// observers cannot both miss the same (change, operation) anchor
+    /// and publish duplicates.
+    pub fn publish_guarded<F, E>(&mut self, decide: F) -> Result<Value, E>
+    where
+        F: FnOnce(&Self, &VisibleObjects) -> Result<GuardedValue, E>,
+        E: From<LedgerError>,
+    {
+        let lock_path = self.root.join("LOCK");
+        let lock = fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(&lock_path)
+            .map_err(|e| {
+                E::from(LedgerError(format!(
+                    "cannot open {}: {e}",
+                    lock_path.display()
+                )))
+            })?;
+        lock.lock_exclusive().map_err(|e| {
+            E::from(LedgerError(format!(
+                "cannot lock {}: {e}",
+                lock_path.display()
+            )))
+        })?;
+        let result = (|| -> Result<Value, E> {
+            let head = self.read_head().map_err(E::from)?;
+            let objs = self
+                .visible_objects(head.as_deref())
+                .map_err(E::from)?;
+            match decide(self, &objs)? {
+                GuardedValue::Skip(info) => Ok(info),
+                GuardedValue::Publish(tx, mut info) => {
+                    let (rid, _oids) = self
+                        .publish_locked(&tx, head.as_deref())
+                        .map_err(E::from)?;
+                    if let Value::Object(ref mut m) = info {
+                        m.insert("published".into(), Value::Bool(true));
+                        m.insert("revision".into(), Value::String(rid));
+                    }
+                    Ok(info)
+                }
+            }
         })();
         let _ = lock.unlock();
         result
@@ -581,6 +697,14 @@ impl Ledger {
         let text = serde_json::to_string(&doc).map_err(|e| LedgerError(e.to_string()))?;
         atomic_write(&self.idem_path(&key), text.as_bytes())
     }
+}
+
+/// Outcome of a guarded-publish decision (see Ledger::publish_guarded).
+pub enum GuardedValue {
+    /// The check found the record already present; return this info.
+    Skip(Value),
+    /// Publish these tx items, then merge this info with the result.
+    Publish(Vec<TxItem>, Value),
 }
 
 /// Ordered view of visible objects (order = first-seen in revision walk).

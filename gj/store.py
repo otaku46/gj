@@ -123,6 +123,23 @@ class Ledger:
         with open(p, "rb") as f:
             return f.read()
 
+    def get_artifact_verified(self, h):
+        """Read an artifact once and verify its content hash. Returns the
+        bytes, None when the file is absent, and raises LedgerError on a
+        malformed id or content that does not hash to its own name —
+        a renamed/corrupted artifact must never be mistaken for the
+        recorded input."""
+        if not isinstance(h, str) or len(h) != 64 \
+                or any(c not in "0123456789abcdef" for c in h):
+            raise LedgerError(f"malformed artifact id {h!r}")
+        data = self.get_artifact(h)
+        if data is None:
+            return None
+        if canon.artifact_hash(data) != h:
+            raise LedgerError(
+                f"artifact {h[:12]} content does not match its hash")
+        return data
+
     # --- revisions ---
 
     def publish(self, new_records, expected_parent=None):
@@ -145,7 +162,8 @@ class Ledger:
                 fcntl.flock(lock, fcntl.LOCK_UN)
 
     def publish_idempotent(self, new_records, expected_parent,
-                           source, event_id, input_digest, result_ids):
+                           source, event_id, input_digest, result_ids,
+                           proposal_labels=None):
         """Atomic idempotent publish (spec ID-5): the IngestReceipt lookup,
         digest comparison, and publish all happen inside the same flock, so
         two concurrent submissions of one event id cannot both commit.
@@ -176,9 +194,36 @@ class Ledger:
                                 "different input")
                 receipt = records.mk(
                     "IngestReceipt", source=source, event_id=event_id,
-                    input_digest=input_digest, result_ids=result_ids)
+                    input_digest=input_digest, result_ids=result_ids,
+                    proposal_labels=proposal_labels)
                 tx = list(new_records) + [("receipt", "IngestReceipt", receipt)]
                 return self._publish_locked(tx, expected_parent)
+            finally:
+                fcntl.flock(lock, fcntl.LOCK_UN)
+
+    def publish_guarded(self, decide):
+        """Guarded publish: `decide(head, objs)` runs inside the flock.
+
+        decide returns ("exists", info) to skip publishing, or
+        ("publish", tx, info) to atomically publish tx. This closes the
+        check-then-publish race for observation-driven writes (e.g. jj
+        sync): two concurrent observers cannot both miss the same
+        (change, operation) anchor and publish duplicates.
+        """
+        lock_path = os.path.join(self.root, "LOCK")
+        with open(lock_path, "a") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            try:
+                head = self.head()
+                objs = self.visible_objects(head)
+                action = decide(head, objs)
+                if action[0] == "exists":
+                    return action[1]
+                _, tx, info = action
+                rid, _oids = self._publish_locked(tx, head)
+                out = dict(info)
+                out.update({"published": True, "revision": rid})
+                return out
             finally:
                 fcntl.flock(lock, fcntl.LOCK_UN)
 

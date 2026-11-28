@@ -8,6 +8,14 @@ use std::collections::HashMap;
 
 pub const SCHEMA_VERSION: i64 = 1;
 
+/// The ONE supported replay contract/runner pair — mirrors cli.py
+/// `_REPLAY_RUNNER`/`_REPLAY_CONTRACT`. Issuance (decide), replay
+/// admission (evidence-replay) and proof derivation (why) all check
+/// these SAME constants, so a record written under an older contract
+/// can never satisfy a new-policy derivation.
+pub const REPLAY_RUNNER: &str = "local-exec";
+pub const REPLAY_CONTRACT: &str = "exec-argv-v1";
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Kind {
     Req,
@@ -52,17 +60,22 @@ fn fields(record_type: &str) -> Option<&'static [(&'static str, Kind)]> {
         ],
         "ContextSnapshot" => &[
             ("as_of_revision", Req), ("operation", Req), ("ruleset", Req),
+            ("observations_commit", Opt),
             ("observations", Set), ("inventory", Set), ("evidence_inputs", Set),
         ],
         "ProviderRule" => &[("key", Req), ("value_kind", Req), ("provider", Req)],
-        "AttestorRule" => &[("principal", Req), ("allowed_guarantees", Req)],
+        "AttestorRule" => &[
+            ("principal", Req), ("allowed_guarantees", Req), ("public_key", Opt),
+        ],
+        "VerifierRule" => &[("principal", Req), ("public_key", Opt)],
         "EvidenceReuseRule" => &[
             ("criterion", Req), ("allows_code_change", Req),
             ("allows_environment_change", Req), ("allowed_difference_keys", Set),
         ],
         "Ruleset" => &[
             ("vocabulary_version", Req), ("derivation_version", Req), ("providers", Set),
-            ("trusted_attestors", Set), ("reuse_rules", Set), ("revision_authority", Opt),
+            ("trusted_attestors", Set), ("trusted_verifiers", Set),
+            ("reuse_rules", Set), ("revision_authority", Opt),
         ],
         "AuthorityRef" => &[("principal", Req), ("grant", Req), ("operation", Req)],
         "Claim" => &[("tag", Req), ("text", Req), ("references", Set)],
@@ -74,7 +87,8 @@ fn fields(record_type: &str) -> Option<&'static [(&'static str, Kind)]> {
         "Diagnostic" => &[("code", Req), ("detail", Req), ("related", Set)],
         "Revision" => &[("parent", Opt), ("records", Set)],
         "IngestReceipt" => &[
-            ("source", Req), ("event_id", Req), ("input_digest", Req), ("result_ids", Set),
+            ("source", Req), ("event_id", Req), ("input_digest", Req),
+            ("result_ids", Set), ("proposal_labels", Opt),
         ],
         "Authority" => &[
             ("principal", Req), ("operations", Set), ("scope", Req),
@@ -121,7 +135,8 @@ fn fields(record_type: &str) -> Option<&'static [(&'static str, Kind)]> {
         "AcknowledgesTension" => &[("from", Req), ("to", Req), ("confirmation", Req)],
         "RealizationSnapshot" => &[
             ("change", Req), ("operation", Req), ("commit", Req),
-            ("tree", Req), ("captured_by", Req), ("captured_at", Req),
+            ("tree", Req), ("tree_scheme", Opt),
+            ("captured_by", Req), ("captured_at", Req),
         ],
         "ChangeAnchor" => &[("change", Req), ("operation", Req), ("snapshot", Req)],
         "RealizationLink" => &[("judgment", Req), ("anchor", Req), ("role", Req), ("recorder", Req)],
@@ -132,6 +147,7 @@ fn fields(record_type: &str) -> Option<&'static [(&'static str, Kind)]> {
         "RewriteRecord" => &[
             ("kind", Req), ("before", Req), ("after", Req), ("sources", Set),
             ("destinations", Set), ("mappings", Set), ("provenance", Req),
+            ("restore_source", Opt), ("origin_change", Opt),
         ],
         "CodeConflictSide" => &[("label", Req), ("object", Opt), ("missing_reason", Opt)],
         "CodeConflict" => &[("anchor", Req), ("path", Req), ("sides", List), ("observed_at", Req)],
@@ -141,7 +157,8 @@ fn fields(record_type: &str) -> Option<&'static [(&'static str, Kind)]> {
         ],
         "Template" => &[
             ("key", Req), ("target", Req), ("scope", Req), ("criterion", Req),
-            ("expected_result", Req), ("accepted_evidence", Req), ("runner", Opt),
+            ("expected_result", Req), ("expected_outcome", Opt),
+            ("accepted_evidence", Req), ("runner", Opt), ("environment", Opt),
         ],
         "Requirement" => &[
             ("target", Req), ("scope", Req), ("expected_behavior", Req),
@@ -151,13 +168,18 @@ fn fields(record_type: &str) -> Option<&'static [(&'static str, Kind)]> {
             ("requirement_version", Req), ("template_key", Req),
             ("target", Req), ("scope", Req),
         ],
-        "ReplaySpec" => &[("runner", Req), ("environment", Req), ("criterion", Req), ("closure", Set)],
+        "ReplaySpec" => &[
+            ("runner", Req), ("environment", Req), ("criterion", Req),
+            ("contract", Opt), ("closure", Set),
+        ],
         "VerificationRecord" => &[
             ("commit", Req), ("runner", Req), ("environment", Req),
             ("criterion", Req), ("result", Req), ("obligation", Req),
+            ("replay_binding", Opt),
         ],
         "AttestationVerification" => &[
             ("attestation", Req), ("ruleset", Req), ("result", Req), ("observed_at", Req),
+            ("verifier", Opt), ("signature", Opt),
         ],
         "EvidenceCapsule" => &[
             ("target", Req), ("claim", Req), ("scope", Req), ("premises", Req),
@@ -170,7 +192,7 @@ fn fields(record_type: &str) -> Option<&'static [(&'static str, Kind)]> {
         "Attestation" => &[
             ("attestor", Req), ("artifact", Req), ("guarantee", Req),
             ("content", Req), ("verification", Opt), ("captured_at", Req),
-            ("validation_ref", Opt),
+            ("validation_ref", Opt), ("signature", Opt),
         ],
         "EvidenceEvent" => &[
             ("evidence", Req), ("kind", Req), ("recorder", Req),
